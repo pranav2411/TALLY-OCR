@@ -2,11 +2,22 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, Globe, Server, X, XCircle } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { useUiDialog } from "@/components/UiDialogProvider";
 
 export default function TallySettingsModal({ open, onClose, onSaved }) {
+  const { showAlert } = useUiDialog();
   const [tallyUrl, setTallyUrl] = useState("http://127.0.0.1:9000");
   const [tallyCompany, setTallyCompany] = useState("AKFD JOB WORK");
   const [purchaseLedger, setPurchaseLedger] = useState("Purchase Ledger");
+  const [salesLedger, setSalesLedger] = useState("Sales");
+  const [companyStateCode, setCompanyStateCode] = useState("08");
+  const [cgstLedger, setCgstLedger] = useState("CGST");
+  const [sgstLedger, setSgstLedger] = useState("SGST");
+  const [igstLedger, setIgstLedger] = useState("IGST");
+  const [freightLedger, setFreightLedger] = useState("Freight Charges");
+  const [packingLedger, setPackingLedger] = useState("Packing Charges");
+  const [otherLedger, setOtherLedger] = useState("Other Charges");
+  const [roundOffLedger, setRoundOffLedger] = useState("Round Off");
   const [geminiKey, setGeminiKey] = useState("");
   const [hasGeminiKey, setHasGeminiKey] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -20,6 +31,15 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
         setTallyUrl(d.tally_url || "http://127.0.0.1:9000");
         setTallyCompany(d.tally_company || "AKFD JOB WORK");
         setPurchaseLedger(d.purchase_ledger || "Purchase Ledger");
+        setSalesLedger(d.sales_ledger || "Sales");
+        setCompanyStateCode(d.company_state_code || "08");
+        setCgstLedger(d.cgst_ledger || "CGST");
+        setSgstLedger(d.sgst_ledger || "SGST");
+        setIgstLedger(d.igst_ledger || "IGST");
+        setFreightLedger(d.freight_ledger || "Freight Charges");
+        setPackingLedger(d.packing_ledger || "Packing Charges");
+        setOtherLedger(d.other_ledger || "Other Charges");
+        setRoundOffLedger(d.round_off_ledger || "Round Off");
         setHasGeminiKey(Boolean(d.has_gemini_key));
         setTestResult(null);
       })
@@ -57,13 +77,22 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
           tally_url: tallyUrl,
           tally_company: tallyCompany,
           purchase_ledger: purchaseLedger,
+          sales_ledger: salesLedger,
+          company_state_code: companyStateCode,
+          cgst_ledger: cgstLedger,
+          sgst_ledger: sgstLedger,
+          igst_ledger: igstLedger,
+          freight_ledger: freightLedger,
+          packing_ledger: packingLedger,
+          other_ledger: otherLedger,
+          round_off_ledger: roundOffLedger,
           gemini_api_key: geminiKey.trim() || undefined,
         }),
       });
       onSaved?.();
       onClose();
     } catch (e) {
-      alert(e.message);
+      await showAlert(e.message, "Settings Error");
     } finally {
       setSaving(false);
     }
@@ -71,7 +100,7 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-lg border border-foreground bg-surface p-6 shadow-xl">
+      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto border border-foreground bg-surface p-6 shadow-xl">
         <div className="flex items-center justify-between border-b border-border pb-3">
           <div>
             <span className="font-mono text-[10px] uppercase tracking-wider text-accent">Connection</span>
@@ -137,6 +166,46 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
                 onChange={(e) => setPurchaseLedger(e.target.value)}
                 className="mt-1.5 w-full border border-border bg-background px-3 py-2 text-sm text-foreground focus:border-foreground focus:outline-none"
               />
+            </div>
+          </div>
+
+          <div className="border border-border bg-background p-3 space-y-2.5">
+            <div className="font-mono text-[10px] uppercase tracking-wider text-accent">
+              Tally Ledger Mapping &amp; GST State Code
+            </div>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              <div>
+                <label className="block font-mono text-[10px] uppercase text-muted">Company State Code</label>
+                <input value={companyStateCode} onChange={(e) => setCompanyStateCode(e.target.value)} placeholder="08" className="mt-1 w-full border border-border bg-surface px-2 py-1.5 font-mono text-xs" />
+              </div>
+              <div>
+                <label className="block font-mono text-[10px] uppercase text-muted">Sales Ledger</label>
+                <input value={salesLedger} onChange={(e) => setSalesLedger(e.target.value)} className="mt-1 w-full border border-border bg-surface px-2 py-1.5 text-xs" />
+              </div>
+              <div>
+                <label className="block font-mono text-[10px] uppercase text-muted">CGST Ledger</label>
+                <input value={cgstLedger} onChange={(e) => setCgstLedger(e.target.value)} className="mt-1 w-full border border-border bg-surface px-2 py-1.5 text-xs" />
+              </div>
+              <div>
+                <label className="block font-mono text-[10px] uppercase text-muted">SGST Ledger</label>
+                <input value={sgstLedger} onChange={(e) => setSgstLedger(e.target.value)} className="mt-1 w-full border border-border bg-surface px-2 py-1.5 text-xs" />
+              </div>
+              <div>
+                <label className="block font-mono text-[10px] uppercase text-muted">IGST Ledger</label>
+                <input value={igstLedger} onChange={(e) => setIgstLedger(e.target.value)} className="mt-1 w-full border border-border bg-surface px-2 py-1.5 text-xs" />
+              </div>
+              <div>
+                <label className="block font-mono text-[10px] uppercase text-muted">Freight Ledger</label>
+                <input value={freightLedger} onChange={(e) => setFreightLedger(e.target.value)} className="mt-1 w-full border border-border bg-surface px-2 py-1.5 text-xs" />
+              </div>
+              <div>
+                <label className="block font-mono text-[10px] uppercase text-muted">Packing Ledger</label>
+                <input value={packingLedger} onChange={(e) => setPackingLedger(e.target.value)} className="mt-1 w-full border border-border bg-surface px-2 py-1.5 text-xs" />
+              </div>
+              <div>
+                <label className="block font-mono text-[10px] uppercase text-muted">Round Off Ledger</label>
+                <input value={roundOffLedger} onChange={(e) => setRoundOffLedger(e.target.value)} className="mt-1 w-full border border-border bg-surface px-2 py-1.5 text-xs" />
+              </div>
             </div>
           </div>
 

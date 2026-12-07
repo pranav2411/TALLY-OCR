@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import {
   Boxes,
+  Building2,
   Calculator,
   FileText,
   LayoutDashboard,
@@ -11,12 +12,14 @@ import {
   ShoppingCart,
 } from "lucide-react";
 import { apiFetch, formatINR } from "@/lib/api";
+import { useUiDialog } from "@/components/UiDialogProvider";
 import TallySettingsModal from "@/components/TallySettingsModal";
 import PurchaseOrdersTab from "@/components/PurchaseOrdersTab";
 import ProformaInvoicesTab from "@/components/ProformaInvoicesTab";
 import StockTab from "@/components/StockTab";
 import BomCostingTab from "@/components/BomCostingTab";
 import OcrInvoicesTab from "@/components/OcrInvoicesTab";
+import VendorsTab from "@/components/VendorsTab";
 
 const NAV_ITEMS = [
   { id: "dashboard", label: "Overview", icon: LayoutDashboard },
@@ -25,9 +28,11 @@ const NAV_ITEMS = [
   { id: "stock", label: "Stock", icon: Boxes },
   { id: "bom", label: "BOM & Costing", icon: Calculator },
   { id: "ocr", label: "OCR Invoice -> Tally", icon: ScanLine },
+  { id: "vendors", label: "Vendors", icon: Building2 },
 ];
 
 export default function HomePage() {
+  const { showAlert } = useUiDialog();
   const [activeTab, setActiveTab] = useState("dashboard");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tallyStatus, setTallyStatus] = useState({
@@ -40,17 +45,21 @@ export default function HomePage() {
   const [totalStockValue, setTotalStockValue] = useState(0);
   const [boms, setBoms] = useState([]);
   const [poCount, setPoCount] = useState(0);
+  const [tallyPoCount, setTallyPoCount] = useState(0);
   const [piCount, setPiCount] = useState(0);
   const [invCount, setInvCount] = useState(0);
   const [syncingAll, setSyncingAll] = useState(false);
+  const [overviewReady, setOverviewReady] = useState(false);
+  const [reorderItem, setReorderItem] = useState(null);
 
   async function refreshAll() {
     try {
-      const [st, stockRes, bomRes, poRes, piRes, invRes] = await Promise.all([
+      const [st, stockRes, bomRes, poRes, tallyPoRes, piRes, invRes] = await Promise.all([
         apiFetch("/api/tally/status").catch((e) => ({ connected: false, url: "http://127.0.0.1:9000", status: e.message })),
         apiFetch("/api/stock").catch(() => ({ items: [], total_stock_value: 0 })),
         apiFetch("/api/boms").catch(() => ({ boms: [] })),
         apiFetch("/api/purchase-orders").catch(() => ({ purchase_orders: [] })),
+        apiFetch("/api/purchase-orders/tally").catch(() => ({ purchase_orders: [] })),
         apiFetch("/api/proforma").catch(() => ({ proforma_invoices: [] })),
         apiFetch("/api/invoices").catch(() => ({ invoices: [] })),
       ]);
@@ -59,10 +68,13 @@ export default function HomePage() {
       setTotalStockValue(stockRes.total_stock_value || 0);
       setBoms(bomRes.boms || []);
       setPoCount((poRes.purchase_orders || []).length);
+      setTallyPoCount((tallyPoRes.purchase_orders || []).length);
       setPiCount((piRes.proforma_invoices || []).length);
       setInvCount((invRes.invoices || []).length);
     } catch {
       // handled per call
+    } finally {
+      setOverviewReady(true);
     }
   }
 
@@ -75,10 +87,10 @@ export default function HomePage() {
     try {
       const sRes = await apiFetch("/api/tally/sync-stock", { method: "POST" });
       const bRes = await apiFetch("/api/tally/sync-boms", { method: "POST" });
-      alert(`${sRes.message}\n${bRes.message}`);
+      await showAlert(`${sRes.message}\n${bRes.message}`, "Sync Complete");
       await refreshAll();
     } catch (err) {
-      alert(err.message);
+      await showAlert(err.message, "Sync Error");
     } finally {
       setSyncingAll(false);
     }
@@ -160,7 +172,7 @@ export default function HomePage() {
 
       {/* Main Workspace */}
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
-        {activeTab === "dashboard" && (
+        <div className={activeTab === "dashboard" ? "" : "hidden"}>
           <div className="space-y-6">
             {/* Focus Banner */}
             <div className="border border-border bg-surface p-5">
@@ -206,8 +218,8 @@ export default function HomePage() {
                 className="border border-border bg-surface p-5 text-left transition-colors hover:border-foreground"
               >
                 <div className="font-mono text-[10px] uppercase tracking-wider text-muted">Purchase Orders</div>
-                <div className="mt-2 font-mono text-2xl font-semibold text-foreground">{poCount}</div>
-                <div className="mt-1 font-mono text-xs text-muted">Create &amp; push POs to Tally</div>
+                <div className="mt-2 font-mono text-2xl font-semibold text-foreground">{poCount + tallyPoCount}</div>
+                <div className="mt-1 font-mono text-xs text-muted">{poCount} app · {tallyPoCount} Tally</div>
               </button>
               <button
                 onClick={() => setActiveTab("bom")}
@@ -255,13 +267,44 @@ export default function HomePage() {
               </div>
             </div>
           </div>
-        )}
+        </div>
 
-        {activeTab === "po" && <PurchaseOrdersTab stockItems={stockItems} />}
-        {activeTab === "pi" && <ProformaInvoicesTab boms={boms} />}
-        {activeTab === "stock" && <StockTab onStockChanged={refreshAll} />}
-        {activeTab === "bom" && <BomCostingTab boms={boms} stockItems={stockItems} onRefresh={refreshAll} />}
-        {activeTab === "ocr" && <OcrInvoicesTab onChanged={refreshAll} />}
+        {(overviewReady || activeTab === "po") && (
+          <div className={activeTab === "po" ? "" : "hidden"}>
+            <PurchaseOrdersTab stockItems={stockItems} prefillItem={reorderItem} />
+          </div>
+        )}
+        {(overviewReady || activeTab === "pi") && (
+          <div className={activeTab === "pi" ? "" : "hidden"}>
+            <ProformaInvoicesTab boms={boms} />
+          </div>
+        )}
+        {(overviewReady || activeTab === "stock") && (
+          <div className={activeTab === "stock" ? "" : "hidden"}>
+            <StockTab
+              onStockChanged={refreshAll}
+              onReorderItem={(item) => {
+                setReorderItem({ ...item });
+                setActiveTab("po");
+              }}
+            />
+          </div>
+        )}
+        {(overviewReady || activeTab === "bom") && (
+          <div className={activeTab === "bom" ? "" : "hidden"}>
+            <BomCostingTab boms={boms} stockItems={stockItems} onRefresh={refreshAll} />
+          </div>
+        )}
+        {(overviewReady || activeTab === "ocr") && (
+          <div className={activeTab === "ocr" ? "" : "hidden"}>
+            <OcrInvoicesTab onChanged={refreshAll} />
+          </div>
+        )}
+        {(overviewReady || activeTab === "vendors") && (
+          <div className={activeTab === "vendors" ? "" : "hidden"}>
+            <VendorsTab onVendorsChanged={refreshAll} />
+          </div>
+        )}
       </main>
 
       <TallySettingsModal

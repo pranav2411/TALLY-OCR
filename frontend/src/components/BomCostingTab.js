@@ -2,8 +2,11 @@
 import { useState } from "react";
 import { Factory, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { apiFetch, formatINR } from "@/lib/api";
+import SearchableInput from "@/components/SearchableInput";
+import { useUiDialog } from "@/components/UiDialogProvider";
 
 export default function BomCostingTab({ boms, stockItems, onRefresh }) {
+  const { showAlert } = useUiDialog();
   const [syncing, setSyncing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [selectedBom, setSelectedBom] = useState(null);
@@ -54,10 +57,10 @@ export default function BomCostingTab({ boms, stockItems, onRefresh }) {
     setSyncing(true);
     try {
       const res = await apiFetch("/api/tally/sync-boms", { method: "POST" });
-      alert(res.message);
+      await showAlert(res.message, "BOM Sync");
       await onRefresh();
     } catch (err) {
-      alert(err.message);
+      await showAlert(err.message, "Sync Error");
     } finally {
       setSyncing(false);
     }
@@ -91,7 +94,7 @@ export default function BomCostingTab({ boms, stockItems, onRefresh }) {
       setSelectedBom(saved);
       await onRefresh();
     } catch (err) {
-      alert(err.message);
+      await showAlert(err.message, "Save Error");
     } finally {
       setSaving(false);
     }
@@ -105,12 +108,13 @@ export default function BomCostingTab({ boms, stockItems, onRefresh }) {
         method: "POST",
         body: JSON.stringify({ quantity: qty, push_to_tally: true }),
       });
-      alert(
-        `Produced ${qty} ${bom.base_unit} of ${bom.product_name}.\nTotal Batch Cost: ${formatINR(res.total_batch_cost)}\nTally: ${res.tally_result?.message || "Local only"}`
+      await showAlert(
+        `Produced ${qty} ${bom.base_unit} of ${bom.product_name}.\nTotal Batch Cost: ${formatINR(res.total_batch_cost)}\nTally: ${res.tally_result?.message || "Local only"}`,
+        "Production Recorded"
       );
       await onRefresh();
     } catch (err) {
-      alert(err.message);
+      await showAlert(err.message, "Production Error");
     }
   }
 
@@ -163,7 +167,17 @@ export default function BomCostingTab({ boms, stockItems, onRefresh }) {
                 {components.map((c, idx) => (
                   <tr key={idx}>
                     <td className="p-2">
-                      <input list="bom-stock-list" value={c.item_name} onChange={(e) => updateComp(idx, "item_name", e.target.value)} placeholder="Select raw material..." className="w-full border border-border bg-background px-2.5 py-1.5 text-sm focus:border-foreground focus:outline-none" />
+                      <SearchableInput
+                        value={c.item_name}
+                        onChange={(val) => updateComp(idx, "item_name", val)}
+                        options={stockItems.map((s) => ({
+                          value: s.name,
+                          label: s.name,
+                          meta: `${s.stock_quantity} ${s.unit || "pcs"}`,
+                        }))}
+                        placeholder="Select raw material..."
+                        className="w-full border border-border bg-background px-2.5 py-1.5 text-sm focus:border-foreground focus:outline-none"
+                      />
                     </td>
                     <td className="p-2">
                       <input type="number" step="any" value={c.quantity} onChange={(e) => updateComp(idx, "quantity", e.target.value)} className="w-full border border-border bg-background px-2 py-1.5 font-mono text-xs" />
@@ -185,11 +199,6 @@ export default function BomCostingTab({ boms, stockItems, onRefresh }) {
                 ))}
               </tbody>
             </table>
-            <datalist id="bom-stock-list">
-              {stockItems.map((s) => (
-                <option key={s.id} value={s.name} />
-              ))}
-            </datalist>
           </div>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">

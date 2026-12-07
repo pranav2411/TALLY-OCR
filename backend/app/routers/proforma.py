@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import ProformaInvoice, ProformaInvoiceItem
+from app.services.tally_service import push_sales_voucher_to_tally
 
 router = APIRouter(prefix="/api/proforma", tags=["proforma"])
 
@@ -74,6 +75,9 @@ def serialize_pi(pi: ProformaInvoice) -> dict:
         "balance_due": pi.balance_due,
         "notes": pi.notes,
         "status": pi.status,
+        "tally_synced": pi.tally_synced,
+        "tally_voucher_number": pi.tally_voucher_number,
+        "tally_error": pi.tally_error,
         "created_at": pi.created_at.isoformat() if pi.created_at else None,
         "items": [
             {
@@ -205,6 +209,44 @@ def update_proforma_invoice(pi_id: str, payload: PICreate, db: Session = Depends
     db.commit()
     db.refresh(pi)
     return serialize_pi(pi)
+
+
+@router.post("/{pi_id}/push-to-tally")
+def push_pi_to_tally(pi_id: str, voucher_type: str = "Sales", db: Session = Depends(get_db)):
+    pi = db.query(ProformaInvoice).filter(ProformaInvoice.id == pi_id).first()
+    if not pi:
+        raise HTTPException(status_code=404, detail="Proforma Invoice not found.")
+    res = push_sales_voucher_to_tally(
+        {
+            "pi_number": pi.pi_number,
+            "pi_date": pi.pi_date,
+            "customer_name": pi.customer_name,
+            "customer_gst": pi.customer_gst,
+            "packing_charges": pi.packing_charges,
+            "freight_charges": pi.freight_charges,
+            "installation_charges": pi.installation_charges,
+            "gst_amount": pi.gst_amount,
+            "grand_total": pi.grand_total,
+            "voucher_type": voucher_type,
+            "items": [
+                {
+                    "product_name": it.product_name,
+                    "quantity": it.quantity,
+                    "unit": it.unit,
+                    "rate": it.rate,
+                    "amount": it.amount,
+                }
+                for it in pi.items
+            ],
+        }
+    )
+    pi.tally_synced = bool(res.get("success"))
+    pi.tally_voucher_number = res.get("tally_voucher_number")
+    pi.tally_error = None if pi.tally_synced else res.get("message")
+    if pi.tally_synced:
+        pi.status = "CONVERTED"
+    db.commit()
+    return {"success": pi.tally_synced, "message": res.get("message"), "proforma": serialize_pi(pi)}
 
 
 @router.delete("/{pi_id}")

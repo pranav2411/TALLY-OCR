@@ -8,9 +8,13 @@ from app.database import get_db
 from app.models import ProductBom, ProductBomComponent, StockItem, StockMovement, TallyConfig
 from app.services.tally_service import (
     fetch_tally_boms,
+    fetch_tally_customers,
     fetch_tally_ledgers,
+    fetch_tally_po_voucher_types,
+    fetch_tally_stock_groups,
     fetch_tally_stock_items,
     fetch_tally_suppliers,
+    get_ledger_mapping_config,
     get_runtime_tally_config,
     get_tally_status,
 )
@@ -22,6 +26,15 @@ class TallySettingsUpdate(BaseModel):
     tally_url: str
     tally_company: str
     purchase_ledger: str = "Purchase Ledger"
+    sales_ledger: str = "Sales"
+    company_state_code: str = "08"
+    cgst_ledger: str = "CGST"
+    sgst_ledger: str = "SGST"
+    igst_ledger: str = "IGST"
+    freight_ledger: str = "Freight Charges"
+    packing_ledger: str = "Packing Charges"
+    other_ledger: str = "Other Charges"
+    round_off_ledger: str = "Round Off"
     gemini_api_key: Optional[str] = None
 
 
@@ -38,10 +51,12 @@ def check_status():
 @router.get("/settings")
 def get_settings(db: Session = Depends(get_db)):
     url, company, ledger, gemini_key = get_runtime_tally_config(db=db)
+    lmap = get_ledger_mapping_config(db=db)
     return {
         "tally_url": url,
         "tally_company": company,
         "purchase_ledger": ledger,
+        **lmap,
         "has_gemini_key": bool(gemini_key),
         "gemini_api_key_masked": f"...{gemini_key[-6:]}" if len(gemini_key) > 6 else ("Set" if gemini_key else ""),
     }
@@ -56,6 +71,15 @@ def update_settings(payload: TallySettingsUpdate, db: Session = Depends(get_db))
     cfg.tally_url = payload.tally_url.strip().rstrip("/")
     cfg.tally_company = payload.tally_company.strip()
     cfg.purchase_ledger = (payload.purchase_ledger or "Purchase Ledger").strip()
+    cfg.sales_ledger = (payload.sales_ledger or "Sales").strip()
+    cfg.company_state_code = (payload.company_state_code or "08").strip()
+    cfg.cgst_ledger = (payload.cgst_ledger or "CGST").strip()
+    cfg.sgst_ledger = (payload.sgst_ledger or "SGST").strip()
+    cfg.igst_ledger = (payload.igst_ledger or "IGST").strip()
+    cfg.freight_ledger = (payload.freight_ledger or "Freight Charges").strip()
+    cfg.packing_ledger = (payload.packing_ledger or "Packing Charges").strip()
+    cfg.other_ledger = (payload.other_ledger or "Other Charges").strip()
+    cfg.round_off_ledger = (payload.round_off_ledger or "Round Off").strip()
     if payload.gemini_api_key is not None and payload.gemini_api_key.strip() != "":
         cfg.gemini_api_key = payload.gemini_api_key.strip()
     cfg.updated_at = datetime.utcnow()
@@ -66,6 +90,19 @@ def update_settings(payload: TallySettingsUpdate, db: Session = Depends(get_db))
 @router.post("/test-connection")
 def test_connection(payload: TestConnectionRequest):
     return get_tally_status(custom_url=payload.tally_url, custom_company=payload.tally_company)
+
+
+@router.get("/stock-groups")
+def get_stock_groups(db: Session = Depends(get_db)):
+    try:
+        groups = fetch_tally_stock_groups()
+        if groups:
+            return {"groups": groups, "source": "tally"}
+    except Exception:
+        pass
+    rows = db.query(StockItem.tally_parent).distinct().all()
+    groups = sorted({r[0].strip() for r in rows if r[0] and r[0].strip()})
+    return {"groups": groups, "source": "local"}
 
 
 @router.post("/sync-stock")
@@ -189,6 +226,29 @@ def list_suppliers(query: str = "", refresh: bool = False):
     if q:
         rows = [r for r in rows if q in r["name"].lower() or q in (r.get("gst") or "").lower()]
     return {"suppliers": rows[:100]}
+
+
+@router.get("/customers")
+def list_customers(query: str = "", refresh: bool = False):
+    try:
+        rows = fetch_tally_customers(refresh=refresh)
+    except Exception as e:
+        return {"customers": [], "warning": f"Tally offline: {e}"}
+    q = query.strip().lower()
+    if q:
+        rows = [r for r in rows if q in r["name"].lower() or q in (r.get("gst") or "").lower()]
+    return {"customers": rows[:100]}
+
+
+@router.get("/po-voucher-types")
+def list_po_voucher_types():
+    try:
+        vtypes = fetch_tally_po_voucher_types()
+        if vtypes:
+            return {"voucher_types": vtypes}
+    except Exception:
+        pass
+    return {"voucher_types": ["Purchase Order (PART)", "Purchase Order (JOB WORK)", "Purchase Order"]}
 
 
 @router.get("/ledgers")

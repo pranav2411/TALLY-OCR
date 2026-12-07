@@ -30,7 +30,7 @@ class StockAdjustIn(BaseModel):
 
 
 @router.get("")
-def list_stock(search: str = "", group: str = "", db: Session = Depends(get_db)):
+def list_stock(search: str = "", group: str = "", low_only: bool = False, db: Session = Depends(get_db)):
     q = db.query(StockItem).order_by(StockItem.name.asc())
     rows = q.all()
     s = search.strip().lower()
@@ -38,10 +38,16 @@ def list_stock(search: str = "", group: str = "", db: Session = Depends(get_db))
 
     filtered = []
     total_value = 0.0
+    low_stock_count = 0
     for r in rows:
+        is_low = float(r.min_stock_level or 0) > 0 and float(r.stock_quantity or 0) <= float(r.min_stock_level or 0)
+        if is_low:
+            low_stock_count += 1
+        if low_only and not is_low:
+            continue
         if s and s not in r.name.lower() and s not in (r.category or "").lower():
             continue
-        if g and g != "all" and g not in (r.tally_parent or "").lower() and g not in (r.category or "").lower():
+        if g and g != "all" and g != "low" and g not in (r.tally_parent or "").lower() and g not in (r.category or "").lower():
             continue
         val = round(float(r.stock_quantity or 0) * float(r.valuation_rate or 0), 2)
         total_value += val
@@ -54,12 +60,29 @@ def list_stock(search: str = "", group: str = "", db: Session = Depends(get_db))
                 "category": r.category,
                 "tally_parent": r.tally_parent,
                 "valuation_rate": r.valuation_rate,
+                "min_stock_level": r.min_stock_level,
+                "is_low_stock": is_low,
                 "total_value": val,
                 "rate_source": r.rate_source,
                 "updated_at": r.updated_at.isoformat() if r.updated_at else None,
             }
         )
-    return {"items": filtered, "total_items": len(filtered), "total_stock_value": round(total_value, 2)}
+    return {"items": filtered, "total_items": len(filtered), "total_stock_value": round(total_value, 2), "low_stock_count": low_stock_count}
+
+
+class MinStockIn(BaseModel):
+    min_stock_level: float = 0.0
+
+
+@router.put("/{item_id}/min-level")
+def update_min_stock_level(item_id: str, payload: MinStockIn, db: Session = Depends(get_db)):
+    item = db.query(StockItem).filter(StockItem.id == item_id).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Stock item not found.")
+    item.min_stock_level = max(0.0, float(payload.min_stock_level or 0))
+    db.commit()
+    db.refresh(item)
+    return {"id": item.id, "min_stock_level": item.min_stock_level}
 
 
 @router.post("", status_code=201)

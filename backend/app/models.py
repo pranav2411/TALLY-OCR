@@ -17,7 +17,32 @@ class TallyConfig(Base):
     tally_url = Column(String(500), nullable=False, default="http://127.0.0.1:9000")
     tally_company = Column(String(255), nullable=False, default="AKFD JOB WORK")
     purchase_ledger = Column(String(255), nullable=False, default="Purchase Ledger")
+    sales_ledger = Column(String(255), nullable=False, default="Sales")
+    company_state_code = Column(String(10), nullable=False, default="08")
+    cgst_ledger = Column(String(255), nullable=False, default="CGST")
+    sgst_ledger = Column(String(255), nullable=False, default="SGST")
+    igst_ledger = Column(String(255), nullable=False, default="IGST")
+    freight_ledger = Column(String(255), nullable=False, default="Freight Charges")
+    packing_ledger = Column(String(255), nullable=False, default="Packing Charges")
+    other_ledger = Column(String(255), nullable=False, default="Other Charges")
+    round_off_ledger = Column(String(255), nullable=False, default="Round Off")
     gemini_api_key = Column(String(500), nullable=True, default="")
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class Vendor(Base):
+    __tablename__ = "vendors"
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    name = Column(String(255), unique=True, nullable=False, index=True)
+    gstin = Column(String(50), nullable=True, default="")
+    state = Column(String(100), nullable=True, default="")
+    address = Column(Text, nullable=True, default="")
+    phone = Column(String(50), nullable=True, default="")
+    email = Column(String(150), nullable=True, default="")
+    payment_terms = Column(String(255), nullable=True, default="")
+    tally_synced = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
@@ -31,6 +56,7 @@ class StockItem(Base):
     category = Column(String(100), nullable=False, default="Material")
     tally_parent = Column(String(100), nullable=False, default="STORE")
     valuation_rate = Column(Float, nullable=False, default=0.0)
+    min_stock_level = Column(Float, nullable=False, default=0.0)
     rate_source = Column(String(255), nullable=True, default="Manual")
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -68,10 +94,20 @@ class PurchaseOrder(Base):
     payment_terms = Column(String(255), nullable=True, default="")
     remarks = Column(Text, nullable=True, default="")
     gst_percent = Column(Float, nullable=False, default=18.0)
+    gst_type = Column(String(20), nullable=False, default="CGST_SGST")  # CGST_SGST, IGST, NONE
+    cgst_amount = Column(Float, nullable=False, default=0.0)
+    sgst_amount = Column(Float, nullable=False, default=0.0)
+    igst_amount = Column(Float, nullable=False, default=0.0)
+    freight_charges = Column(Float, nullable=False, default=0.0)
+    packing_charges = Column(Float, nullable=False, default=0.0)
+    other_charges = Column(Float, nullable=False, default=0.0)
+    other_charges_label = Column(String(100), nullable=True, default="")
+    round_off = Column(Float, nullable=False, default=0.0)
     subtotal = Column(Float, nullable=False, default=0.0)
     gst_amount = Column(Float, nullable=False, default=0.0)
     grand_total = Column(Float, nullable=False, default=0.0)
     status = Column(String(50), nullable=False, default="OPEN")  # OPEN, PARTIAL, RECEIVED, CLOSED
+    voucher_type = Column(String(100), nullable=False, default="Purchase Order (PART)")
     tally_synced = Column(Boolean, nullable=False, default=False)
     tally_voucher_number = Column(String(100), nullable=True)
     tally_error = Column(Text, nullable=True)
@@ -120,6 +156,9 @@ class ProformaInvoice(Base):
     balance_due = Column(Float, nullable=False, default=0.0)
     notes = Column(Text, nullable=True, default="")
     status = Column(String(50), nullable=False, default="DRAFT")  # DRAFT, SENT, APPROVED, CONVERTED
+    tally_synced = Column(Boolean, nullable=False, default=False)
+    tally_voucher_number = Column(String(100), nullable=True)
+    tally_error = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     items = relationship("ProformaInvoiceItem", back_populates="pi", cascade="all, delete-orphan")
@@ -188,6 +227,16 @@ class ScannedInvoice(Base):
     po_id = Column(String(36), ForeignKey("purchase_orders.id", ondelete="SET NULL"), nullable=True)
     po_number = Column(String(100), nullable=True, default="")
     stock_group = Column(String(100), nullable=False, default="STORE")
+    gst_type = Column(String(20), nullable=False, default="CGST_SGST")  # CGST_SGST, IGST, NONE
+    gst_percent = Column(Float, nullable=False, default=18.0)
+    cgst_amount = Column(Float, nullable=False, default=0.0)
+    sgst_amount = Column(Float, nullable=False, default=0.0)
+    igst_amount = Column(Float, nullable=False, default=0.0)
+    freight_charges = Column(Float, nullable=False, default=0.0)
+    packing_charges = Column(Float, nullable=False, default=0.0)
+    other_charges = Column(Float, nullable=False, default=0.0)
+    other_charges_label = Column(String(100), nullable=True, default="")
+    round_off = Column(Float, nullable=False, default=0.0)
     subtotal = Column(Float, nullable=False, default=0.0)
     gst_amount = Column(Float, nullable=False, default=0.0)
     total_amount = Column(Float, nullable=False, default=0.0)

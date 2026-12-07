@@ -1,0 +1,100 @@
+"use client";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+
+const UiDialogContext = createContext({
+  showAlert: async () => {},
+  showConfirm: async () => false,
+});
+
+export function useUiDialog() {
+  return useContext(UiDialogContext);
+}
+
+export default function UiDialogProvider({ children }) {
+  const [dialog, setDialog] = useState(null);
+  const resolverRef = useRef(null);
+
+  const closeWith = useCallback((result) => {
+    const resolve = resolverRef.current;
+    resolverRef.current = null;
+    setDialog(null);
+    if (resolve) resolve(result);
+  }, []);
+
+  const showAlert = useCallback((message, title = "System Notice") => {
+    return new Promise((resolve) => {
+      resolverRef.current = resolve;
+      setDialog({ type: "alert", title, message: String(message ?? "") });
+    });
+  }, []);
+
+  const showConfirm = useCallback((message, title = "Confirm Action") => {
+    return new Promise((resolve) => {
+      resolverRef.current = resolve;
+      setDialog({ type: "confirm", title, message: String(message ?? "") });
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!dialog) return;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") {
+        closeWith(dialog.type === "confirm" ? false : undefined);
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        closeWith(dialog.type === "confirm" ? true : undefined);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [dialog, closeWith]);
+
+  return (
+    <UiDialogContext.Provider value={{ showAlert, showConfirm }}>
+      {children}
+      {dialog && (
+        <div
+          className="fixed inset-0 z-[10000] flex items-center justify-center bg-foreground/40 p-4 backdrop-blur-[1px]"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) {
+              closeWith(dialog.type === "confirm" ? false : undefined);
+            }
+          }}
+        >
+          <div className="w-full max-w-md border border-foreground bg-surface p-5 shadow-xl">
+            <div className="border-b border-border pb-2.5">
+              <span className="font-mono text-[10px] uppercase tracking-wider text-accent">
+                AKFD Tally ERP
+              </span>
+              <h3 className="mt-0.5 text-sm font-semibold tracking-tight text-foreground">
+                {dialog.title}
+              </h3>
+            </div>
+            <div className="mt-3 whitespace-pre-line font-mono text-xs leading-relaxed text-foreground">
+              {dialog.message}
+            </div>
+            <div className="mt-5 flex justify-end gap-2 border-t border-border pt-3">
+              {dialog.type === "confirm" && (
+                <button
+                  type="button"
+                  onClick={() => closeWith(false)}
+                  className="border border-border bg-background px-4 py-1.5 font-mono text-xs text-foreground hover:border-foreground"
+                >
+                  CANCEL
+                </button>
+              )}
+              <button
+                type="button"
+                autoFocus
+                onClick={() => closeWith(dialog.type === "confirm" ? true : undefined)}
+                className="bg-foreground px-4 py-1.5 font-mono text-xs font-medium text-surface transition-colors hover:bg-accent"
+              >
+                {dialog.type === "confirm" ? "CONFIRM" : "OK"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </UiDialogContext.Provider>
+  );
+}

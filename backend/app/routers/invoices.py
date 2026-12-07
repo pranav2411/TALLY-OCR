@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import PurchaseOrder, ScannedInvoice, StockMovement
 from app.services.costing_service import update_stock_weighted_avg
-from app.services.invoice_ocr import scan_invoice_file
+from app.services.invoice_ocr import auto_crop_document_image, scan_invoice_file, transform_document_image
 from app.services.tally_service import push_purchase_voucher_to_tally
 
 router = APIRouter(prefix="/api/invoices", tags=["invoices-ocr"])
@@ -23,6 +23,7 @@ class InvoiceItemIn(BaseModel):
     quantity: float = 1.0
     unit: str = "pcs"
     rate: float = 0.0
+    gst_percent: Optional[float] = None
     total: float = 0.0
 
 
@@ -34,6 +35,16 @@ class InvoiceSaveIn(BaseModel):
     po_id: Optional[str] = None
     po_number: Optional[str] = ""
     stock_group: str = "STORE"
+    gst_type: str = "CGST_SGST"
+    gst_percent: float = 18.0
+    cgst_amount: Optional[float] = None
+    sgst_amount: Optional[float] = None
+    igst_amount: Optional[float] = None
+    freight_charges: float = 0.0
+    packing_charges: float = 0.0
+    other_charges: float = 0.0
+    other_charges_label: Optional[str] = ""
+    round_off: float = 0.0
     subtotal: float = 0.0
     gst_amount: float = 0.0
     total_amount: float = 0.0
@@ -57,6 +68,16 @@ def serialize_invoice(inv: ScannedInvoice) -> dict:
         "po_id": inv.po_id,
         "po_number": inv.po_number,
         "stock_group": inv.stock_group,
+        "gst_type": inv.gst_type,
+        "gst_percent": inv.gst_percent,
+        "cgst_amount": inv.cgst_amount,
+        "sgst_amount": inv.sgst_amount,
+        "igst_amount": inv.igst_amount,
+        "freight_charges": inv.freight_charges,
+        "packing_charges": inv.packing_charges,
+        "other_charges": inv.other_charges,
+        "other_charges_label": inv.other_charges_label,
+        "round_off": inv.round_off,
         "subtotal": inv.subtotal,
         "gst_amount": inv.gst_amount,
         "total_amount": inv.total_amount,
@@ -67,6 +88,36 @@ def serialize_invoice(inv: ScannedInvoice) -> dict:
         "tally_error": inv.tally_error,
         "created_at": inv.created_at.isoformat() if inv.created_at else None,
     }
+
+
+class ImageTransformIn(BaseModel):
+    file_path: str
+    angle: int = 0
+    corners: Optional[List[dict]] = None
+    rescan: bool = False
+
+
+@router.post("/transform-image")
+def transform_uploaded_image(payload: ImageTransformIn, db: Session = Depends(get_db)):
+    rel = payload.file_path.lstrip("/")
+    if not rel.startswith("uploads/invoices/"):
+        raise HTTPException(status_code=400, detail="Invalid file path.")
+    target_path = Path(__file__).resolve().parents[2] / rel
+    if not target_path.exists():
+        raise HTTPException(status_code=404, detail="Uploaded image not found.")
+    try:
+        out_path = transform_document_image(str(target_path), angle=payload.angle, corners=payload.corners)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Image transform failed: {e}")
+
+    out_rel = f"/uploads/invoices/{Path(out_path).name}"
+    result = {"cropped_file_path": out_rel}
+    if payload.rescan:
+        extracted = scan_invoice_file(out_path)
+        extracted["cropped_file_path"] = out_rel
+        extracted["file_path"] = payload.file_path
+        result.update(extracted)
+    return result
 
 
 @router.post("/scan")
@@ -84,7 +135,9 @@ def scan_uploaded_invoice(file: UploadFile = File(...), db: Session = Depends(ge
     saved_path = UPLOAD_DIR / saved_name
     saved_path.write_bytes(content)
 
-    extracted = scan_invoice_file(str(saved_path))
+    cropped_path = auto_crop_document_image(str(saved_path))
+    scan_target = cropped_path or str(saved_path)
+    extracted = scan_invoice_file(scan_target)
 
     # Try auto-matching an open PO by vendor name
     vendor_low = (extracted.get("vendor_name") or "").strip().lower()
@@ -97,6 +150,10 @@ def scan_uploaded_invoice(file: UploadFile = File(...), db: Session = Depends(ge
                 break
 
     extracted["file_path"] = f"/uploads/invoices/{saved_name}"
+    if cropped_path:
+        extracted["cropped_file_path"] = f"/uploads/invoices/{Path(cropped_path).name}"
+    else:
+        extracted["cropped_file_path"] = None
     extracted["suggested_po"] = suggested_po
     return extracted
 
@@ -165,6 +222,29 @@ def save_and_process_invoice(payload: InvoiceSaveIn, db: Session = Depends(get_d
                 )
             )
 
+    gst_type = (payload.gst_type or "CGST_SGST").strip().upper()
+    if gst_type not in {"CGST_SGST", "IGST", "NONE"}:
+        gst_type = "CGST_SGST"
+
+    freight = round(float(payload.freight_charges or 0), 2)
+    packing = round(float(payload.packing_charges or 0), 2)
+    other = round(float(payload.other_charges or 0), 2)
+    round_off = round(float(payload.round_off or 0), 2)
+    gst_total = round(float(payload.gst_amount or 0), 2)
+
+    if gst_type == "CGST_SGST":
+        cgst_amt = round(float(payload.cgst_amount), 2) if payload.cgst_amount is not None else round(gst_total / 2.0, 2)
+        sgst_amt = round(float(payload.sgst_amount), 2) if payload.sgst_amount is not None else round(gst_total - cgst_amt, 2)
+        igst_amt = 0.0
+        gst_total = round(cgst_amt + sgst_amt, 2)
+    elif gst_type == "IGST":
+        cgst_amt = 0.0
+        sgst_amt = 0.0
+        igst_amt = round(float(payload.igst_amount), 2) if payload.igst_amount is not None else gst_total
+        gst_total = igst_amt
+    else:
+        cgst_amt = sgst_amt = igst_amt = gst_total = 0.0
+
     inv = ScannedInvoice(
         invoice_number=inv_num,
         invoice_date=inv_date,
@@ -173,8 +253,18 @@ def save_and_process_invoice(payload: InvoiceSaveIn, db: Session = Depends(get_d
         po_id=po.id if po else None,
         po_number=po_number,
         stock_group=payload.stock_group or "STORE",
+        gst_type=gst_type,
+        gst_percent=0.0 if gst_type == "NONE" else float(payload.gst_percent or 0),
+        cgst_amount=cgst_amt,
+        sgst_amount=sgst_amt,
+        igst_amount=igst_amt,
+        freight_charges=freight,
+        packing_charges=packing,
+        other_charges=other,
+        other_charges_label=(payload.other_charges_label or "").strip(),
+        round_off=round_off,
         subtotal=float(payload.subtotal or 0),
-        gst_amount=float(payload.gst_amount or 0),
+        gst_amount=gst_total,
         total_amount=float(payload.total_amount or 0),
         items_json=json.dumps(items_dicts),
         file_path=payload.file_path,
@@ -193,6 +283,16 @@ def save_and_process_invoice(payload: InvoiceSaveIn, db: Session = Depends(get_d
             items=items_dicts,
             po_no=po_number or None,
             stock_group=inv.stock_group,
+            extra_charges={
+                "freight_charges": inv.freight_charges,
+                "packing_charges": inv.packing_charges,
+                "other_charges": inv.other_charges,
+                "other_charges_label": inv.other_charges_label,
+                "cgst_amount": inv.cgst_amount,
+                "sgst_amount": inv.sgst_amount,
+                "igst_amount": inv.igst_amount,
+                "round_off": inv.round_off,
+            },
         )
         inv.tally_synced = bool(res.get("success"))
         inv.tally_error = None if inv.tally_synced else res.get("message")
@@ -223,6 +323,16 @@ def push_existing_invoice_to_tally(invoice_id: str, db: Session = Depends(get_db
         items=items,
         po_no=inv.po_number or None,
         stock_group=inv.stock_group,
+        extra_charges={
+            "freight_charges": inv.freight_charges,
+            "packing_charges": inv.packing_charges,
+            "other_charges": inv.other_charges,
+            "other_charges_label": inv.other_charges_label,
+            "cgst_amount": inv.cgst_amount,
+            "sgst_amount": inv.sgst_amount,
+            "igst_amount": inv.igst_amount,
+            "round_off": inv.round_off,
+        },
     )
     inv.tally_synced = bool(res.get("success"))
     inv.tally_error = None if inv.tally_synced else res.get("message")
@@ -230,6 +340,47 @@ def push_existing_invoice_to_tally(invoice_id: str, db: Session = Depends(get_db
         inv.status = "SYNCED_TO_TALLY"
     db.commit()
     return {"success": inv.tally_synced, "message": res.get("message"), "invoice": serialize_invoice(inv)}
+
+
+@router.post("/retry-pending")
+def retry_pending_invoices(db: Session = Depends(get_db)):
+    pending = db.query(ScannedInvoice).filter(ScannedInvoice.tally_synced == False).all()  # noqa: E712
+    synced = 0
+    failed = 0
+    for inv in pending:
+        try:
+            items = json.loads(inv.items_json or "[]")
+        except Exception:
+            items = []
+        res = push_purchase_voucher_to_tally(
+            date_str=inv.invoice_date,
+            invoice_number=inv.invoice_number,
+            vendor_name=inv.vendor_name,
+            amount=inv.total_amount,
+            narration=f"Purchase Invoice {inv.invoice_number} from {inv.vendor_name}",
+            items=items,
+            po_no=inv.po_number or None,
+            stock_group=inv.stock_group,
+            extra_charges={
+                "freight_charges": inv.freight_charges,
+                "packing_charges": inv.packing_charges,
+                "other_charges": inv.other_charges,
+                "other_charges_label": inv.other_charges_label,
+                "cgst_amount": inv.cgst_amount,
+                "sgst_amount": inv.sgst_amount,
+                "igst_amount": inv.igst_amount,
+                "round_off": inv.round_off,
+            },
+        )
+        inv.tally_synced = bool(res.get("success"))
+        inv.tally_error = None if inv.tally_synced else res.get("message")
+        if inv.tally_synced:
+            inv.status = "SYNCED_TO_TALLY"
+            synced += 1
+        else:
+            failed += 1
+    db.commit()
+    return {"synced": synced, "failed": failed, "message": f"Retried {len(pending)} pending invoices: {synced} synced, {failed} failed."}
 
 
 @router.delete("/{invoice_id}")
