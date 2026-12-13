@@ -71,7 +71,7 @@ def _ensure_sqlite_columns():
 _ensure_sqlite_columns()
 
 app = FastAPI(
-    title="AKFD Tally ERP Integration Suite",
+    title="Tally ERP Integration Suite",
     description="Standalone Tally Prime integration for PO, PI, Stock, BOM, Product Costing, and OCR Invoice Scanning.",
     version="1.0.0",
 )

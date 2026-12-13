@@ -507,7 +507,7 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
             <div className="flex justify-between border-b border-foreground pb-3">
               <div>
                 <div className="font-mono text-xs uppercase text-muted">Tax Invoice</div>
-                <h2 className="text-xl font-bold">AKFD JOB WORK</h2>
+                <h2 className="text-xl font-bold">Tally ERP</h2>
               </div>
               <div className="text-right font-mono text-xs">
                 <div className="text-base font-bold">{printInv.invoice_number}</div>

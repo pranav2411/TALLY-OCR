@@ -15,7 +15,7 @@ class TallyConfig(Base):
 
     id = Column(Integer, primary_key=True, default=1)
     tally_url = Column(String(500), nullable=False, default="http://127.0.0.1:9000")
-    tally_company = Column(String(255), nullable=False, default="AKFD JOB WORK")
+    tally_company = Column(String(255), nullable=False, default="")
     purchase_ledger = Column(String(255), nullable=False, default="Purchase Ledger")
     sales_ledger = Column(String(255), nullable=False, default="Sales")
     company_state_code = Column(String(10), nullable=False, default="08")

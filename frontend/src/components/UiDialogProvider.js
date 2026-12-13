@@ -64,7 +64,7 @@ export default function UiDialogProvider({ children }) {
           <div className="w-full max-w-md border border-foreground bg-surface p-5 shadow-xl">
             <div className="border-b border-border pb-2.5">
               <span className="font-mono text-[10px] uppercase tracking-wider text-accent">
-                AKFD Tally ERP
+                Tally ERP
               </span>
               <h3 className="mt-0.5 text-sm font-semibold tracking-tight text-foreground">
                 {dialog.title}

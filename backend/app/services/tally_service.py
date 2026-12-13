@@ -64,7 +64,7 @@ def get_runtime_tally_config(db=None) -> Tuple[str, str, str, str]:
             url = (cfg.tally_url or settings.TALLY_URL or "http://127.0.0.1:9000").strip().rstrip("/")
             if "localhost" in url:
                 url = url.replace("localhost", "127.0.0.1")
-            company = (cfg.tally_company or settings.TALLY_COMPANY or "AKFD JOB WORK").strip()
+            company = (cfg.tally_company or settings.TALLY_COMPANY or "").strip()
             ledger = (cfg.purchase_ledger or settings.TALLY_PURCHASE_LEDGER or "Purchase Ledger").strip()
             gemini_key = (cfg.gemini_api_key or settings.GEMINI_API_KEY or "").strip()
             return url, company, ledger, gemini_key
@@ -156,7 +156,7 @@ def send_tally_request(xml_content: str, timeout: int = 20, custom_url: Optional
         headers={
             "Content-Type": "text/xml;charset=utf-8",
             "Connection": "close",
-            "User-Agent": "AKFD-Tally-ERP/1.0",
+            "User-Agent": "Tally-ERP/1.0",
         },
         method="POST",
     )
@@ -827,7 +827,7 @@ def create_tally_purchase_order(po_payload: dict) -> dict:
         )
 
     narration = f"PO: {po_number} | Ordered For: {po_payload.get('ordered_for') or '-'} | {po_payload.get('remarks') or ''}".strip()
-    remote_id = f"AKFD-PO-{po_number}-{uuid.uuid4().hex[:8]}"
+    remote_id = f"TALLY-PO-{po_number}-{uuid.uuid4().hex[:8]}"
     po_vch_type = str(po_payload.get("voucher_type") or "").strip() or settings.TALLY_PO_VOUCHER_TYPE or "Purchase Order"
     lmap = get_ledger_mapping_config()
 
@@ -991,7 +991,7 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         )
 
     grand_total = float(pi_payload.get("grand_total") or 0)
-    remote_id = f"AKFD-PI-{pi_number}-{uuid.uuid4().hex[:8]}"
+    remote_id = f"TALLY-PI-{pi_number}-{uuid.uuid4().hex[:8]}"
     vch_type = str(pi_payload.get("voucher_type") or "Sales").strip() or "Sales"
 
     envelope = f"""<ENVELOPE>
@@ -1151,7 +1151,7 @@ def push_purchase_voucher_to_tally(
 
     final_amt = float(amount) if float(amount or 0) > 0 else computed_total
     full_narration = f"{narration} | PO Ref: {po_no}" if po_no else narration
-    remote_id = f"AKFD-BILL-{invoice_number}-{uuid.uuid4().hex[:8]}"
+    remote_id = f"TALLY-BILL-{invoice_number}-{uuid.uuid4().hex[:8]}"
 
     envelope = f"""<ENVELOPE>
   <HEADER>
@@ -1288,7 +1288,7 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         )
 
     grand_total = float(pi_payload.get("grand_total") or 0)
-    remote_id = f"AKFD-PI-{pi_number}-{uuid.uuid4().hex[:8]}"
+    remote_id = f"TALLY-PI-{pi_number}-{uuid.uuid4().hex[:8]}"
     vch_type = str(pi_payload.get("voucher_type") or "Sales").strip() or "Sales"
 
     envelope = f"""<ENVELOPE>
@@ -1405,7 +1405,7 @@ def push_manufacturing_journal_to_tally(
           </BATCHALLOCATIONS.LIST>
         </INVENTORYENTRIESIN.LIST>"""
 
-    remote_id = f"AKFD-MFG-{uuid.uuid4().hex[:10]}"
+    remote_id = f"TALLY-MFG-{uuid.uuid4().hex[:10]}"
     envelope = f"""<ENVELOPE>
   <HEADER>
     <VERSION>1</VERSION>
@@ -1532,7 +1532,7 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         )
 
     grand_total = float(pi_payload.get("grand_total") or 0)
-    remote_id = f"AKFD-PI-{pi_number}-{uuid.uuid4().hex[:8]}"
+    remote_id = f"TALLY-PI-{pi_number}-{uuid.uuid4().hex[:8]}"
     vch_type = str(pi_payload.get("voucher_type") or "Sales").strip() or "Sales"
 
     envelope = f"""<ENVELOPE>
