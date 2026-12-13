@@ -1,0 +1,34 @@
+name: Build Windows Installer (.exe)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "desktop/**"
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install desktop dependencies & build NSIS .exe
+        working-directory: desktop
+        run: |
+          npm ci || npm install
+          npm run build:win
+
+      - name: Upload Windows Installer & Certificate
+        uses: actions/upload-artifact@v4
+        with:
+          name: AKFD-Tally-ERP-Windows-Installer
+          path: |
+            desktop/dist/*.exe
+            desktop/certs/akfd-code-signing.cer
+            desktop/certs/install-cert.bat

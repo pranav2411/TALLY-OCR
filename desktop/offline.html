@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>AKFD Portal — Connection Unavailable</title>
+  <style>
+    body {
+      margin: 0; font-family: "Segoe UI", Arial, sans-serif; background: #f8fafc; color: #0f172a;
+      display: flex; align-items: center; justify-content: center; height: 100vh;
+    }
+    .card {
+      background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 36px 40px;
+      max-width: 440px; text-align: center; box-shadow: 0 8px 24px rgba(15,23,42,0.06);
+    }
+    h1 { font-size: 20px; margin: 0 0 10px; }
+    p { font-size: 14px; color: #475569; margin: 0 0 22px; line-height: 1.5; }
+    button {
+      background: #0f172a; color: #fff; border: none; border-radius: 8px;
+      padding: 10px 22px; font-size: 14px; font-weight: 600; cursor: pointer;
+    }
+    button:hover { background: #1e293b; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Unable to reach AKFD Portal</h1>
+    <p>Please check your internet connection or confirm the AKFD server is online, then try again.</p>
+    <button onclick="window.location.href='https://portal.akfdstudio.com'">Retry Connection</button>
+  </div>
+</body>
+</html>

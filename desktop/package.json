@@ -1,0 +1,47 @@
+{
+  "name": "akfd-tally-erp-desktop",
+  "version": "1.0.0",
+  "description": "AKFD Tally ERP & OCR Desktop Application",
+  "main": "main.js",
+  "author": "Pranav Khandelwal",
+  "license": "PROPRIETARY",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win",
+    "build:mac": "electron-builder --mac"
+  },
+  "devDependencies": {
+    "electron": "^35.1.5",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.akfdstudio.tallyerp",
+    "productName": "AKFD Tally ERP",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "offline.html",
+      "icon.ico",
+      "icon.png"
+    ],
+    "win": {
+      "icon": "icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "AKFD Tally ERP"
+    }
+  }
+}

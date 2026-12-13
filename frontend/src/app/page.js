@@ -159,7 +159,7 @@ export default function HomePage() {
         onMouseEnter={() => setSidebarOpen(true)}
         onMouseLeave={() => setSidebarOpen(false)}
         className={`no-print fixed left-0 top-14 bottom-0 z-30 flex flex-col border-r border-border bg-surface/95 backdrop-blur-md transition-all duration-200 ease-in-out ${
-          sidebarOpen ? "w-56 shadow-xl" : "w-14"
+          sidebarOpen ? "w-64 shadow-xl" : "w-14"
         }`}
       >
         <nav className="flex-1 space-y-1 overflow-y-auto overflow-x-hidden py-3">
@@ -172,7 +172,7 @@ export default function HomePage() {
                 type="button"
                 title={item.label}
                 onClick={() => setActiveTab(item.id)}
-                className={`flex w-full items-center gap-3 border-l-2 px-4 py-2.5 text-left font-mono text-xs uppercase tracking-wider transition-colors ${
+                className={`flex w-full items-center gap-3 border-l-2 px-4 py-2.5 text-left font-mono text-[11px] uppercase tracking-wide transition-colors ${
                   active
                     ? "border-accent bg-background font-semibold text-foreground"
                     : "border-transparent text-muted hover:bg-background/60 hover:text-foreground"
