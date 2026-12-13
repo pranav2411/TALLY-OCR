@@ -596,7 +596,7 @@ export default function PurchaseOrdersTab({ stockItems, prefillItem }) {
             <div className="flex flex-wrap items-start justify-between border-b border-foreground pb-4">
               <div>
                 <div className="font-mono text-xs uppercase tracking-wider text-muted">Purchase Order</div>
-                <h2 className="mt-1 text-xl font-bold text-foreground">AKFD JOB WORK</h2>
+                <h2 className="mt-1 text-xl font-bold text-foreground">Tally ERP</h2>
               </div>
               <div className="text-right font-mono text-xs">
                 <div className="text-base font-bold text-foreground">{printPo.po_number}</div>

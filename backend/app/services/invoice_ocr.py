@@ -111,17 +111,17 @@ def parse_pdf_text_deterministically(file_path: str) -> Dict:
     }
 
 
-def auto_crop_document_image(file_path: str) -> Optional[str]:
+def auto_crop_document_image(file_path: str) -> Optional[dict]:
     """
-    Auto-crops camera photos of bills/documents using Pillow:
-    1. Applies EXIF orientation.
-    2. Compares against border background brightness + edge contrast to locate the document bounding box.
-    3. Saves a cropped copy next to the original file and returns its path (or None if no crop needed).
+    Automatically detects the 4 corners (TL, TR, BR, BL) of a camera-photographed
+    bill/document, applies EXIF orientation + perspective warp, and saves a cropped JPEG.
+    Returns {"cropped_path": str, "corners": [...]} or None if no crop is needed.
     """
     ext = Path(file_path).suffix.lower()
     if ext not in {".png", ".jpg", ".jpeg", ".webp"}:
         return None
     try:
+        import math
         from PIL import Image, ImageFilter, ImageOps
     except Exception:
         return None
@@ -133,8 +133,7 @@ def auto_crop_document_image(file_path: str) -> Optional[str]:
             if w < 100 or h < 100:
                 return None
 
-            # Downscale for fast bounding-box detection
-            scale = min(1.0, 480.0 / max(w, h))
+            scale = min(1.0, 360.0 / max(w, h))
             sw, sh = max(1, int(w * scale)), max(1, int(h * scale))
             small = img.resize((sw, sh), Image.Resampling.BILINEAR)
             gray = small.convert("L").filter(ImageFilter.GaussianBlur(radius=2))
@@ -142,7 +141,7 @@ def auto_crop_document_image(file_path: str) -> Optional[str]:
             g_px = gray.load()
             e_px = edges.load()
 
-            # Sample border pixels to estimate background brightness
+            # Sample border vs center brightness to separate paper from desk/background
             border_vals = []
             for x in range(sw):
                 border_vals.append(g_px[x, 0])
@@ -153,45 +152,80 @@ def auto_crop_document_image(file_path: str) -> Optional[str]:
             border_vals.sort()
             bg_med = border_vals[len(border_vals) // 2]
 
-            # A pixel belongs to the document if it differs significantly from background or has strong text/edge contrast
-            row_counts = [0] * sh
-            col_counts = [0] * sw
+            center_vals = [
+                g_px[x, y]
+                for y in range(int(sh * 0.3), int(sh * 0.7), 2)
+                for x in range(int(sw * 0.3), int(sw * 0.7), 2)
+            ]
+            center_vals.sort()
+            doc_med = center_vals[len(center_vals) // 2] if center_vals else bg_med
+
+            bright_paper = doc_med > bg_med + 18
+            thresh = (bg_med + doc_med) * 0.48 if bright_paper else 0
+
+            # Build binary foreground mask
+            mask = [[False] * sw for _ in range(sh)]
             for y in range(2, sh - 2):
                 for x in range(2, sw - 2):
-                    diff = abs(g_px[x, y] - bg_med)
-                    if diff > 28 or e_px[x, y] > 26:
-                        row_counts[y] += 1
-                        col_counts[x] += 1
+                    g = g_px[x, y]
+                    if bright_paper:
+                        mask[y][x] = g >= thresh or e_px[x, y] > 32
+                    else:
+                        mask[y][x] = abs(g - bg_med) > 28 or e_px[x, y] > 28
 
-            min_row_hits = max(6, int(sw * 0.08))
-            min_col_hits = max(6, int(sh * 0.08))
-            ys = [y for y, c in enumerate(row_counts) if c >= min_row_hits]
-            xs = [x for x, c in enumerate(col_counts) if c >= min_col_hits]
-            if not xs or not ys:
+            # Denoise: keep pixels with at least 5 of 8 neighbors set
+            pts = []
+            for y in range(3, sh - 3):
+                for x in range(3, sw - 3):
+                    if not mask[y][x]:
+                        continue
+                    nbrs = (
+                        mask[y - 1][x - 1] + mask[y - 1][x] + mask[y - 1][x + 1]
+                        + mask[y][x - 1] + mask[y][x + 1]
+                        + mask[y + 1][x - 1] + mask[y + 1][x] + mask[y + 1][x + 1]
+                    )
+                    if nbrs >= 5:
+                        pts.append((x, y))
+
+            if len(pts) < 100:
                 return None
 
-            x0, x1 = xs[0], xs[-1]
-            y0, y1 = ys[0], ys[-1]
-            area_ratio = ((x1 - x0) * (y1 - y0)) / float(sw * sh)
+            # Find 4 extreme corners: TL (min x+y), TR (max x-y), BR (max x+y), BL (min x-y)
+            tl = min(pts, key=lambda p: p[0] + p[1])
+            tr = max(pts, key=lambda p: p[0] - p[1])
+            br = max(pts, key=lambda p: p[0] + p[1])
+            bl = min(pts, key=lambda p: p[0] - p[1])
+
+            # Check bounding area ratio
+            xs = [tl[0], tr[0], br[0], bl[0]]
+            ys = [tl[1], tr[1], br[1], bl[1]]
+            area_ratio = ((max(xs) - min(xs)) * (max(ys) - min(ys))) / float(sw * sh)
             if area_ratio < 0.12 or area_ratio > 0.94:
                 return None
 
-            # Map back to original coordinates with 2% padding
-            pad_x = int(w * 0.02)
-            pad_y = int(h * 0.02)
-            ox0 = max(0, int(x0 / scale) - pad_x)
-            oy0 = max(0, int(y0 / scale) - pad_y)
-            ox1 = min(w, int(x1 / scale) + pad_x)
-            oy1 = min(h, int(y1 / scale) + pad_y)
+            # Normalize corners (with slight 1.5% outward padding)
+            cx = sum(xs) / (4.0 * sw)
+            cy = sum(ys) / (4.0 * sh)
+            norm_corners = []
+            for px, py in (tl, tr, br, bl):
+                nx = px / float(sw)
+                ny = py / float(sh)
+                nx = min(1.0, max(0.0, nx + (0.015 if nx > cx else -0.015)))
+                ny = min(1.0, max(0.0, ny + (0.015 if ny > cy else -0.015)))
+                norm_corners.append({"x": round(nx, 4), "y": round(ny, 4)})
 
-            if (ox1 - ox0) < 80 or (oy1 - oy0) < 80:
-                return None
+            src_pts = [(c["x"] * w, c["y"] * h) for c in norm_corners]
+            p_tl, p_tr, p_br, p_bl = src_pts
+            out_w = max(100, int(round(max(math.hypot(p_tr[0] - p_tl[0], p_tr[1] - p_tl[1]), math.hypot(p_br[0] - p_bl[0], p_br[1] - p_bl[1])))))
+            out_h = max(100, int(round(max(math.hypot(p_bl[0] - p_tl[0], p_bl[1] - p_tl[1]), math.hypot(p_br[0] - p_tr[0], p_br[1] - p_tr[1])))))
+            dst_pts = [(0, 0), (out_w, 0), (out_w, out_h), (0, out_h)]
+            coeffs = _solve_perspective_coeffs(dst_pts, src_pts)
+            cropped = img.transform((out_w, out_h), Image.Transform.PERSPECTIVE, coeffs, Image.Resampling.BICUBIC)
 
-            cropped = img.crop((ox0, oy0, ox1, oy1))
             src = Path(file_path)
             out_path = src.with_name(f"cropped_{src.stem}.jpg")
             cropped.save(out_path, format="JPEG", quality=92)
-            return str(out_path)
+            return {"cropped_path": str(out_path), "corners": norm_corners}
     except Exception as e:
         logger.warning(f"Auto-crop skipped ({file_path}): {e}")
         return None
@@ -302,22 +336,36 @@ def scan_invoice_file(file_path: str) -> Dict:
                 ],
                 "generationConfig": {"response_mime_type": "application/json"},
             }
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
-            req = urllib.request.Request(
-                url,
-                data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=45) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                raw_text = data["candidates"][0]["content"]["parts"][0]["text"]
-                parsed = json.loads(raw_text)
-                if isinstance(parsed, list) and parsed:
-                    parsed = parsed[0]
-                parsed["items"] = [it for it in (parsed.get("items") or []) if not is_non_stock_charge(it.get("item_name", ""))]
-                parsed["ocr_source"] = "gemini_ai"
-                return parsed
+            models_to_try = [
+                "gemini-3.5-flash-lite",
+                "gemini-3.5-flash",
+                "gemini-flash-latest",
+                "gemini-2.5-flash",
+            ]
+            last_err = None
+            for model_name in models_to_try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+                req = urllib.request.Request(
+                    url,
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                try:
+                    with urllib.request.urlopen(req, timeout=45) as resp:
+                        data = json.loads(resp.read().decode("utf-8"))
+                        raw_text = data["candidates"][0]["content"]["parts"][0]["text"]
+                        parsed = json.loads(raw_text)
+                        if isinstance(parsed, list) and parsed:
+                            parsed = parsed[0]
+                        parsed["items"] = [it for it in (parsed.get("items") or []) if not is_non_stock_charge(it.get("item_name", ""))]
+                        parsed["ocr_source"] = f"gemini_ai ({model_name})"
+                        return parsed
+                except Exception as model_err:
+                    last_err = model_err
+                    logger.warning(f"Gemini model {model_name} failed: {model_err}")
+            if last_err:
+                raise last_err
         except Exception as e:
             logger.warning(f"Gemini OCR failed, falling back: {e}")
 

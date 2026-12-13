@@ -11,12 +11,12 @@ const DEFAULT_CORNERS = [
   { x: 0.08, y: 0.92 },
 ];
 
-export default function DocumentCropperPreview({ filePath, croppedFilePath, onTransformed }) {
+export default function DocumentCropperPreview({ filePath, croppedFilePath, initialCorners, onTransformed }) {
   const { showAlert } = useUiDialog();
   const containerRef = useRef(null);
   const [previewMode, setPreviewMode] = useState(croppedFilePath ? "cropped" : "original");
   const [cropMode, setCropMode] = useState(false);
-  const [corners, setCorners] = useState(DEFAULT_CORNERS);
+  const [corners, setCorners] = useState(initialCorners || DEFAULT_CORNERS);
   const [draggingIdx, setDraggingIdx] = useState(null);
   const [angle, setAngle] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -102,7 +102,7 @@ export default function DocumentCropperPreview({ filePath, croppedFilePath, onTr
               disabled={busy}
               onClick={() => {
                 setCropMode((m) => !m);
-                setCorners(DEFAULT_CORNERS);
+                setCorners(initialCorners || DEFAULT_CORNERS);
               }}
               className={`inline-flex items-center gap-1 px-2 py-0.5 ${
                 cropMode ? "bg-accent text-surface" : "border border-border bg-surface text-foreground hover:border-foreground"
@@ -117,17 +117,17 @@ export default function DocumentCropperPreview({ filePath, croppedFilePath, onTr
       {isPdf ? (
         <iframe src={activeSrc} className="h-[460px] w-full border border-border bg-surface" title="Invoice PDF Preview" />
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-2 text-center">
           <div
             ref={containerRef}
-            className="relative mx-auto w-full select-none border border-border bg-surface"
+            className="relative inline-block select-none border border-border bg-surface"
             onPointerMove={(e) => {
               if (draggingIdx !== null) updateCornerFromPointer(e.clientX, e.clientY, draggingIdx);
             }}
             onPointerUp={() => setDraggingIdx(null)}
             onPointerLeave={() => setDraggingIdx(null)}
           >
-            <img src={activeSrc} alt="Uploaded Invoice" className="block max-h-[440px] w-full object-contain" draggable={false} />
+            <img src={activeSrc} alt="Uploaded Invoice" className="block max-h-[440px] w-auto max-w-full" draggable={false} />
             {cropMode && (
               <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full touch-none">
                 <polygon

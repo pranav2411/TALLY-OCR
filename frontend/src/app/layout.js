@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata = {
-  title: "AKFD Tally ERP — Live Tally, PO, PI, Stock, Costing & OCR",
+  title: "Tally ERP — Live Tally, PO, SO, PI, Stock, Costing & OCR",
   description: "Standalone Tally Prime ERP & OCR Invoice Suite",
 };
 

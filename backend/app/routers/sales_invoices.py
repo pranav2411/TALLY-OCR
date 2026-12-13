@@ -1,0 +1,302 @@
+from datetime import datetime
+from typing import List, Optional
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models import ProformaInvoice, SalesInvoice, SalesInvoiceItem, SalesOrder
+from app.services.tally_service import push_sales_voucher_to_tally
+
+router = APIRouter(prefix="/api/sales-invoices", tags=["sales-invoices"])
+
+
+class SIItemIn(BaseModel):
+    item_name: str
+    hsn_code: Optional[str] = ""
+    quantity: float = 1.0
+    unit: str = "pcs"
+    rate: float = 0.0
+    gst_percent: Optional[float] = None
+
+
+class SICreate(BaseModel):
+    invoice_number: Optional[str] = None
+    invoice_date: Optional[str] = None
+    customer_name: str
+    customer_gst: Optional[str] = ""
+    so_id: Optional[str] = None
+    so_number: Optional[str] = ""
+    pi_id: Optional[str] = None
+    pi_number: Optional[str] = ""
+    remarks: Optional[str] = ""
+    gst_percent: float = 18.0
+    gst_type: str = "CGST_SGST"
+    freight_charges: float = 0.0
+    packing_charges: float = 0.0
+    other_charges: float = 0.0
+    other_charges_label: Optional[str] = ""
+    round_off: float = 0.0
+    voucher_type: str = "Sales"
+    push_to_tally: bool = True
+    items: List[SIItemIn]
+
+
+def next_si_number(db: Session) -> str:
+    year = datetime.now().year
+    prefix = f"INV-{year}-"
+    rows = db.query(SalesInvoice.invoice_number).filter(SalesInvoice.invoice_number.like(f"{prefix}%")).all()
+    max_seq = 0
+    for (num,) in rows:
+        try:
+            max_seq = max(max_seq, int(str(num).split("-")[-1]))
+        except Exception:
+            pass
+    return f"{prefix}{max_seq + 1:04d}"
+
+
+def serialize_si(inv: SalesInvoice) -> dict:
+    return {
+        "id": inv.id,
+        "invoice_number": inv.invoice_number,
+        "invoice_date": inv.invoice_date,
+        "customer_name": inv.customer_name,
+        "customer_gst": inv.customer_gst,
+        "so_id": inv.so_id,
+        "so_number": inv.so_number,
+        "pi_id": inv.pi_id,
+        "pi_number": inv.pi_number,
+        "remarks": inv.remarks,
+        "gst_percent": inv.gst_percent,
+        "gst_type": inv.gst_type,
+        "cgst_amount": inv.cgst_amount,
+        "sgst_amount": inv.sgst_amount,
+        "igst_amount": inv.igst_amount,
+        "freight_charges": inv.freight_charges,
+        "packing_charges": inv.packing_charges,
+        "other_charges": inv.other_charges,
+        "other_charges_label": inv.other_charges_label,
+        "round_off": inv.round_off,
+        "subtotal": inv.subtotal,
+        "gst_amount": inv.gst_amount,
+        "grand_total": inv.grand_total,
+        "status": inv.status,
+        "voucher_type": inv.voucher_type,
+        "tally_synced": inv.tally_synced,
+        "tally_voucher_number": inv.tally_voucher_number,
+        "tally_error": inv.tally_error,
+        "created_at": inv.created_at.isoformat() if inv.created_at else None,
+        "items": [
+            {
+                "id": it.id,
+                "item_name": it.item_name,
+                "hsn_code": it.hsn_code,
+                "quantity": it.quantity,
+                "unit": it.unit,
+                "rate": it.rate,
+                "gst_percent": it.gst_percent,
+                "amount": it.amount,
+            }
+            for it in inv.items
+        ],
+    }
+
+
+def _build_tally_si_payload(inv: SalesInvoice) -> dict:
+    return {
+        "pi_number": inv.invoice_number,
+        "pi_date": inv.invoice_date,
+        "customer_name": inv.customer_name,
+        "customer_gst": inv.customer_gst,
+        "gst_type": inv.gst_type,
+        "cgst_amount": inv.cgst_amount,
+        "sgst_amount": inv.sgst_amount,
+        "igst_amount": inv.igst_amount,
+        "freight_charges": inv.freight_charges,
+        "packing_charges": inv.packing_charges,
+        "other_charges": inv.other_charges,
+        "other_charges_label": inv.other_charges_label,
+        "round_off": inv.round_off,
+        "gst_amount": inv.gst_amount,
+        "grand_total": inv.grand_total,
+        "voucher_type": inv.voucher_type or "Sales",
+        "items": [
+            {
+                "product_name": it.item_name,
+                "quantity": it.quantity,
+                "unit": it.unit,
+                "rate": it.rate,
+                "amount": it.amount,
+            }
+            for it in inv.items
+        ],
+    }
+
+
+@router.get("/next-number")
+def get_next_si_number(db: Session = Depends(get_db)):
+    return {"invoice_number": next_si_number(db)}
+
+
+@router.get("")
+def list_sales_invoices(db: Session = Depends(get_db)):
+    rows = db.query(SalesInvoice).order_by(SalesInvoice.created_at.desc()).all()
+    return {"sales_invoices": [serialize_si(r) for r in rows]}
+
+
+@router.post("", status_code=201)
+def create_sales_invoice(payload: SICreate, db: Session = Depends(get_db)):
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="At least one line item is required.")
+    inv_num = (payload.invoice_number or "").strip() or next_si_number(db)
+    if db.query(SalesInvoice).filter(SalesInvoice.invoice_number == inv_num).first():
+        raise HTTPException(status_code=409, detail=f"Sales Invoice {inv_num} already exists.")
+
+    inv_date = (payload.invoice_date or "").strip() or datetime.now().strftime("%Y-%m-%d")
+    gst_type = (payload.gst_type or "CGST_SGST").strip().upper()
+    if gst_type not in {"CGST_SGST", "IGST", "NONE"}:
+        gst_type = "CGST_SGST"
+
+    subtotal = 0.0
+    gst_total = 0.0
+    inv_items = []
+    for it in payload.items:
+        qty = float(it.quantity or 0)
+        rate = float(it.rate or 0)
+        amt = round(qty * rate, 2)
+        item_gst = 0.0 if gst_type == "NONE" else float(it.gst_percent if it.gst_percent is not None else payload.gst_percent)
+        subtotal += amt
+        gst_total += round(amt * (item_gst / 100.0), 2)
+        inv_items.append(
+            SalesInvoiceItem(
+                item_name=it.item_name.strip(),
+                hsn_code=(it.hsn_code or "").strip(),
+                quantity=qty,
+                unit=it.unit.strip() or "pcs",
+                rate=rate,
+                gst_percent=item_gst,
+                amount=amt,
+            )
+        )
+
+    freight = round(float(payload.freight_charges or 0), 2)
+    packing = round(float(payload.packing_charges or 0), 2)
+    other = round(float(payload.other_charges or 0), 2)
+    extra_charges = round(freight + packing + other, 2)
+    round_off = round(float(payload.round_off or 0), 2)
+    if gst_type != "NONE" and extra_charges > 0 and float(payload.gst_percent or 0) > 0:
+        gst_total += round(extra_charges * (float(payload.gst_percent) / 100.0), 2)
+
+    subtotal = round(subtotal, 2)
+    gst_total = round(gst_total, 2)
+    if gst_type == "CGST_SGST":
+        cgst_amt = round(gst_total / 2.0, 2)
+        sgst_amt = round(gst_total - cgst_amt, 2)
+        igst_amt = 0.0
+    elif gst_type == "IGST":
+        cgst_amt = sgst_amt = 0.0
+        igst_amt = gst_total
+    else:
+        cgst_amt = sgst_amt = igst_amt = 0.0
+
+    grand_total = round(subtotal + extra_charges + gst_total + round_off, 2)
+
+    so_num = (payload.so_number or "").strip()
+    if payload.so_id:
+        so = db.query(SalesOrder).filter(SalesOrder.id == payload.so_id).first()
+        if so:
+            so_num = so.so_number
+            so.status = "INVOICED"
+
+    pi_num = (payload.pi_number or "").strip()
+    if payload.pi_id:
+        pi = db.query(ProformaInvoice).filter(ProformaInvoice.id == payload.pi_id).first()
+        if pi:
+            pi_num = pi.pi_number
+            pi.status = "CONVERTED"
+
+    inv = SalesInvoice(
+        invoice_number=inv_num,
+        invoice_date=inv_date,
+        customer_name=payload.customer_name.strip(),
+        customer_gst=(payload.customer_gst or "").strip(),
+        so_id=payload.so_id or None,
+        so_number=so_num,
+        pi_id=payload.pi_id or None,
+        pi_number=pi_num,
+        remarks=(payload.remarks or "").strip(),
+        gst_percent=0.0 if gst_type == "NONE" else payload.gst_percent,
+        gst_type=gst_type,
+        cgst_amount=cgst_amt,
+        sgst_amount=sgst_amt,
+        igst_amount=igst_amt,
+        freight_charges=freight,
+        packing_charges=packing,
+        other_charges=other,
+        other_charges_label=(payload.other_charges_label or "").strip(),
+        round_off=round_off,
+        subtotal=subtotal,
+        gst_amount=gst_total,
+        grand_total=grand_total,
+        status="ISSUED",
+        voucher_type=(payload.voucher_type or "Sales").strip(),
+        items=inv_items,
+    )
+    db.add(inv)
+    db.flush()
+
+    if payload.push_to_tally:
+        res = push_sales_voucher_to_tally(_build_tally_si_payload(inv))
+        inv.tally_synced = bool(res.get("success"))
+        inv.tally_voucher_number = res.get("tally_voucher_number")
+        inv.tally_error = None if inv.tally_synced else res.get("message")
+        if inv.tally_synced:
+            inv.status = "SYNCED_TO_TALLY"
+
+    db.commit()
+    db.refresh(inv)
+    return serialize_si(inv)
+
+
+@router.post("/retry-pending")
+def retry_pending_sis(db: Session = Depends(get_db)):
+    pending = db.query(SalesInvoice).filter(SalesInvoice.tally_synced == False).all()  # noqa: E712
+    synced = 0
+    failed = 0
+    for inv in pending:
+        res = push_sales_voucher_to_tally(_build_tally_si_payload(inv))
+        inv.tally_synced = bool(res.get("success"))
+        inv.tally_voucher_number = res.get("tally_voucher_number")
+        inv.tally_error = None if inv.tally_synced else res.get("message")
+        if inv.tally_synced:
+            inv.status = "SYNCED_TO_TALLY"
+            synced += 1
+        else:
+            failed += 1
+    db.commit()
+    return {"synced": synced, "failed": failed, "message": f"Retried {len(pending)} pending Sales Invoices: {synced} synced, {failed} failed."}
+
+
+@router.post("/{inv_id}/push-to-tally")
+def push_si_to_tally(inv_id: str, db: Session = Depends(get_db)):
+    inv = db.query(SalesInvoice).filter(SalesInvoice.id == inv_id).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Sales Invoice not found.")
+    res = push_sales_voucher_to_tally(_build_tally_si_payload(inv))
+    inv.tally_synced = bool(res.get("success"))
+    inv.tally_voucher_number = res.get("tally_voucher_number")
+    inv.tally_error = None if inv.tally_synced else res.get("message")
+    if inv.tally_synced:
+        inv.status = "SYNCED_TO_TALLY"
+    db.commit()
+    return {"success": inv.tally_synced, "message": res.get("message"), "sales_invoice": serialize_si(inv)}
+
+
+@router.delete("/{inv_id}")
+def delete_sales_invoice(inv_id: str, db: Session = Depends(get_db)):
+    inv = db.query(SalesInvoice).filter(SalesInvoice.id == inv_id).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Sales Invoice not found.")
+    db.delete(inv)
+    db.commit()
+    return {"deleted": True}

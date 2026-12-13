@@ -48,10 +48,12 @@ export default function SearchableInput({
   function updatePosition() {
     if (!inputRef.current) return;
     const r = inputRef.current.getBoundingClientRect();
+    const desiredWidth = Math.max(r.width, 320);
+    const maxWidth = Math.max(220, window.innerWidth - r.left - 12);
     setRect({
       top: r.bottom + 2,
       left: r.left,
-      width: Math.max(r.width, 220),
+      width: Math.min(desiredWidth, maxWidth),
     });
   }
 
@@ -134,7 +136,7 @@ export default function SearchableInput({
               width: `${rect.width}px`,
               zIndex: 9999,
             }}
-            className="max-h-60 overflow-y-auto border border-foreground bg-surface shadow-lg"
+            className="max-h-60 overflow-y-auto overflow-x-hidden border border-foreground bg-surface shadow-lg"
           >
             {filtered.map((opt, idx) => {
               const isActive = idx === activeIdx;
@@ -146,13 +148,15 @@ export default function SearchableInput({
                     e.preventDefault();
                     selectOption(opt);
                   }}
-                  className={`flex w-full items-center justify-between gap-2 border-b border-border/60 px-2.5 py-1.5 text-left text-xs transition-colors last:border-b-0 ${
+                  className={`flex w-full items-center justify-between gap-2.5 border-b border-border/60 px-2.5 py-2 text-left text-xs transition-colors last:border-b-0 ${
                     isActive ? "bg-foreground text-surface" : "text-foreground hover:bg-background"
                   }`}
                 >
-                  <span className="truncate font-medium">{opt.label}</span>
+                  <span className={opt.meta ? "shrink-0 max-w-[55%] truncate font-mono text-[11px] font-semibold" : "min-w-0 flex-1 truncate font-medium"}>
+                    {opt.label}
+                  </span>
                   {opt.meta ? (
-                    <span className={`shrink-0 font-mono text-[10px] ${isActive ? "text-surface/80" : "text-muted"}`}>
+                    <span className={`min-w-0 flex-1 truncate text-right font-mono text-[10px] ${isActive ? "text-surface/80" : "text-muted"}`}>
                       {opt.meta}
                     </span>
                   ) : null}

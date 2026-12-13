@@ -6,11 +6,13 @@ import SearchableInput from "@/components/SearchableInput";
 import DocumentCropperPreview from "@/components/DocumentCropperPreview";
 import { useUiDialog } from "@/components/UiDialogProvider";
 
-export default function OcrInvoicesTab({ onChanged }) {
+export default function OcrInvoicesTab({ stockItems = [], onChanged }) {
   const { showAlert } = useUiDialog();
   const [invoices, setInvoices] = useState([]);
   const [pos, setPos] = useState([]);
   const [tallyPos, setTallyPos] = useState([]);
+  const [vendors, setVendors] = useState([]);
+  const [companyStateCode, setCompanyStateCode] = useState("08");
   const [stockGroups, setStockGroups] = useState([]);
   const [scanning, setScanning] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -35,21 +37,36 @@ export default function OcrInvoicesTab({ onChanged }) {
   const [totalAmount, setTotalAmount] = useState(0);
   const [filePath, setFilePath] = useState("");
   const [croppedFilePath, setCroppedFilePath] = useState("");
+  const [autoCorners, setAutoCorners] = useState(null);
   const [ocrSource, setOcrSource] = useState("");
   const [updateStock, setUpdateStock] = useState(true);
   const [pushToTally, setPushToTally] = useState(true);
   const [items, setItems] = useState([{ item_name: "", quantity: 1, unit: "pcs", rate: 0, gst_percent: 18, total: 0 }]);
 
   async function loadData() {
-    const [invRes, poRes, tallyPoRes, sgRes] = await Promise.all([
+    const [invRes, poRes, tallyPoRes, sgRes, supRes, vRes, cfgRes] = await Promise.all([
       apiFetch("/api/invoices"),
       apiFetch("/api/purchase-orders"),
       apiFetch("/api/purchase-orders/tally").catch(() => ({ purchase_orders: [] })),
       apiFetch("/api/tally/stock-groups").catch(() => ({ groups: [] })),
+      apiFetch("/api/tally/suppliers").catch(() => ({ suppliers: [] })),
+      apiFetch("/api/vendors").catch(() => ({ vendors: [] })),
+      apiFetch("/api/tally/settings").catch(() => ({ company_state_code: "08" })),
     ]);
     setInvoices(invRes.invoices || []);
     setPos(poRes.purchase_orders || []);
     setTallyPos(tallyPoRes.purchase_orders || []);
+    if (cfgRes.company_state_code) setCompanyStateCode(cfgRes.company_state_code);
+    const mergedMap = new Map();
+    for (const v of vRes.vendors || []) {
+      mergedMap.set(v.name.toLowerCase(), { name: v.name, gst: v.gstin || "" });
+    }
+    for (const s of supRes.suppliers || []) {
+      if (!mergedMap.has(s.name.toLowerCase())) {
+        mergedMap.set(s.name.toLowerCase(), { name: s.name, gst: s.gst || "" });
+      }
+    }
+    setVendors(Array.from(mergedMap.values()));
     const groups = sgRes.groups || [];
     setStockGroups(groups);
     if (groups.length && !stockGroup) {
@@ -101,6 +118,7 @@ export default function OcrInvoicesTab({ onChanged }) {
       setTotalAmount(data.total_amount || 0);
       setFilePath(data.file_path || "");
       setCroppedFilePath(data.cropped_file_path || "");
+      setAutoCorners(data.auto_corners || null);
       setOcrSource(data.ocr_source || "");
       if (data.suggested_po?.id) {
         setPoId(data.suggested_po.id);
@@ -191,6 +209,7 @@ export default function OcrInvoicesTab({ onChanged }) {
       setTotalAmount(0);
       setFilePath("");
       setCroppedFilePath("");
+      setAutoCorners(null);
       setItems([{ item_name: "", quantity: 1, unit: "pcs", rate: 0, gst_percent: Number(gstPercent || 0), total: 0 }]);
       await loadData();
       onChanged?.();
@@ -297,6 +316,58 @@ export default function OcrInvoicesTab({ onChanged }) {
     setPoNumber(trimmed);
   }
 
+  function handleVendorPick(val) {
+    setVendorName(val);
+    const match = vendors.find((v) => v.name.toLowerCase() === String(val).trim().toLowerCase());
+    if (match?.gst) {
+      setVendorGst(match.gst);
+      if (match.gst.length >= 2 && companyStateCode) {
+        const nextType = match.gst.slice(0, 2) === companyStateCode ? "CGST_SGST" : "IGST";
+        setGstType(nextType);
+        recomputeTotals(items, nextType);
+      }
+    }
+  }
+
+  function findBestStockMatch(name) {
+    const q = String(name || "").trim().toLowerCase();
+    if (!q || !stockItems.length) return { exact: false, suggestion: null };
+    const exact = stockItems.find((s) => s.name.toLowerCase() === q);
+    if (exact) return { exact: true, suggestion: exact };
+    const qTokens = new Set(q.split(/[^a-z0-9]+/).filter((t) => t.length >= 2));
+    if (!qTokens.size) return { exact: false, suggestion: null };
+    let best = null;
+    let bestScore = 0;
+    for (const s of stockItems) {
+      const sLow = s.name.toLowerCase();
+      const sTokens = new Set(sLow.split(/[^a-z0-9]+/).filter((t) => t.length >= 2));
+      if (!sTokens.size) continue;
+      let overlap = 0;
+      for (const t of qTokens) {
+        if (sTokens.has(t)) overlap += 1;
+      }
+      const score = overlap / Math.max(qTokens.size, sTokens.size);
+      if (score > bestScore) {
+        bestScore = score;
+        best = s;
+      }
+    }
+    return { exact: false, suggestion: bestScore >= 0.35 ? best : null };
+  }
+
+  const duplicateInvoice =
+    invoiceNumber.trim() && vendorName.trim()
+      ? invoices.find(
+          (i) =>
+            i.invoice_number?.trim().toLowerCase() === invoiceNumber.trim().toLowerCase() &&
+            i.vendor_name?.trim().toLowerCase() === vendorName.trim().toLowerCase()
+        )
+      : null;
+
+  const expectedTotal = Number((Number(subtotal || 0) + extraCharges + Number(gstAmount || 0) + Number(roundOff || 0)).toFixed(2));
+  const totalDiff = Number((Number(totalAmount || 0) - expectedTotal).toFixed(2));
+  const hasTotalMismatch = Number(totalAmount || 0) > 0 && Math.abs(totalDiff) > 1;
+
   return (
     <div className="space-y-6">
       <div className="border border-border bg-surface p-5">
@@ -322,6 +393,11 @@ export default function OcrInvoicesTab({ onChanged }) {
         {ocrSource && (
           <div className="mt-3 border border-accent/40 bg-accent/5 px-3 py-2 font-mono text-xs text-foreground">
             OCR MODE: <strong>{ocrSource}</strong> {croppedFilePath ? "· AUTO-CROPPED" : filePath ? "· FILE SAVED" : ""}
+            {ocrSource === "manual_entry_required" && (
+              <span className="ml-2 text-accent">
+                — Add your <strong>Gemini API Key</strong> in <strong>TALLY URL / Settings</strong> to enable automatic AI image scanning.
+              </span>
+            )}
           </div>
         )}
 
@@ -330,6 +406,7 @@ export default function OcrInvoicesTab({ onChanged }) {
             <DocumentCropperPreview
               filePath={filePath}
               croppedFilePath={croppedFilePath}
+              initialCorners={autoCorners}
               onTransformed={(res, didRescan) => {
                 if (res.cropped_file_path) setCroppedFilePath(res.cropped_file_path);
                 if (didRescan) {
@@ -359,7 +436,14 @@ export default function OcrInvoicesTab({ onChanged }) {
             </div>
             <div>
               <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">Vendor Name</label>
-              <input value={vendorName} onChange={(e) => setVendorName(e.target.value)} required className="mt-1 w-full border border-border bg-background px-3 py-2 text-sm focus:border-foreground focus:outline-none" />
+              <SearchableInput
+                value={vendorName}
+                onChange={handleVendorPick}
+                options={vendors.map((v) => ({ value: v.name, label: v.name, meta: v.gst || "" }))}
+                required
+                placeholder="Search or enter vendor..."
+                className="mt-1 w-full border border-border bg-background px-3 py-2 text-sm focus:border-foreground focus:outline-none"
+              />
             </div>
             <div>
               <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">Link to Purchase Order</label>
@@ -372,6 +456,31 @@ export default function OcrInvoicesTab({ onChanged }) {
               />
             </div>
           </div>
+
+          {duplicateInvoice && (
+            <div className="border border-rose-500/50 bg-rose-500/10 p-3 font-mono text-xs text-rose-800">
+              <AlertTriangle className="mr-1.5 inline h-3.5 w-3.5" />
+              DUPLICATE BILL DETECTED: Invoice <strong>{duplicateInvoice.invoice_number}</strong> from{" "}
+              <strong>{duplicateInvoice.vendor_name}</strong> was already saved on {duplicateInvoice.invoice_date}.
+            </div>
+          )}
+
+          {hasTotalMismatch && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border border-amber-500/50 bg-amber-500/10 p-3 font-mono text-xs text-amber-900">
+              <span>
+                <AlertTriangle className="mr-1.5 inline h-3.5 w-3.5" />
+                TOTAL MISMATCH: Computed ({formatINR(expectedTotal)}) differs from Total ({formatINR(totalAmount)}) by{" "}
+                <strong>{formatINR(Math.abs(totalDiff))}</strong>.
+              </span>
+              <button
+                type="button"
+                onClick={() => setTotalAmount(expectedTotal)}
+                className="border border-amber-800 bg-surface px-2.5 py-1 text-[10px] font-semibold text-amber-900 hover:bg-amber-800 hover:text-surface"
+              >
+                SYNC TOTAL TO {formatINR(expectedTotal)}
+              </button>
+            </div>
+          )}
 
           {linkedPo && (
             <div className="border border-accent/40 bg-accent/5 p-3 font-mono text-xs text-foreground">
@@ -416,10 +525,51 @@ export default function OcrInvoicesTab({ onChanged }) {
                   const pendingQty = poIt ? Math.max(0, Number(poIt.quantity || 0) - Number(poIt.received_quantity || 0)) : null;
                   const qtyWarn = poIt && Number(it.quantity || 0) > pendingQty && pendingQty > 0;
                   const rateWarn = poIt && Number(poIt.rate || 0) > 0 && Number(it.rate || 0) > Number(poIt.rate || 0);
+                  const stockMatch = findBestStockMatch(it.item_name);
                   return (
                   <tr key={idx}>
                     <td className="p-2">
-                      <input value={it.item_name} onChange={(e) => updateItem(idx, "item_name", e.target.value)} className="w-full border border-border bg-background px-2.5 py-1.5 text-sm focus:border-foreground focus:outline-none" />
+                      <SearchableInput
+                        value={it.item_name}
+                        onChange={(val) => {
+                          const next = [...items];
+                          next[idx] = { ...next[idx], item_name: val };
+                          const exact = stockItems.find((s) => s.name.toLowerCase() === String(val).trim().toLowerCase());
+                          if (exact) {
+                            next[idx].unit = exact.unit || next[idx].unit || "pcs";
+                            if (!Number(next[idx].rate) && exact.valuation_rate) {
+                              next[idx].rate = exact.valuation_rate;
+                              next[idx].total = Number(next[idx].quantity || 0) * Number(exact.valuation_rate);
+                            }
+                          }
+                          setItems(next);
+                          recomputeTotals(next);
+                        }}
+                        options={stockItems.map((s) => ({
+                          value: s.name,
+                          label: s.name,
+                          meta: `${s.stock_quantity} ${s.unit || "pcs"}`,
+                        }))}
+                        placeholder="Select or type Tally stock item..."
+                        className="w-full border border-border bg-background px-2.5 py-1.5 text-sm focus:border-foreground focus:outline-none"
+                      />
+                      {it.item_name?.trim() && (
+                        <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[10px]">
+                          {stockMatch.exact ? (
+                            <span className="text-emerald-700">✓ Matched in Tally Stock</span>
+                          ) : stockMatch.suggestion ? (
+                            <button
+                              type="button"
+                              onClick={() => updateItem(idx, "item_name", stockMatch.suggestion.name)}
+                              className="border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-accent hover:bg-accent hover:text-surface"
+                            >
+                              Map to Tally: {stockMatch.suggestion.name}
+                            </button>
+                          ) : (
+                            <span className="text-muted">New stock item (will be created in Tally)</span>
+                          )}
+                        </div>
+                      )}
                       {(qtyWarn || rateWarn) && (
                         <div className="mt-1 inline-flex items-center gap-1 font-mono text-[10px] text-amber-700">
                           <AlertTriangle className="h-3 w-3" />

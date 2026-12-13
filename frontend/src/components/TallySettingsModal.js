@@ -7,7 +7,7 @@ import { useUiDialog } from "@/components/UiDialogProvider";
 export default function TallySettingsModal({ open, onClose, onSaved }) {
   const { showAlert } = useUiDialog();
   const [tallyUrl, setTallyUrl] = useState("http://127.0.0.1:9000");
-  const [tallyCompany, setTallyCompany] = useState("AKFD JOB WORK");
+  const [tallyCompany, setTallyCompany] = useState("");
   const [purchaseLedger, setPurchaseLedger] = useState("Purchase Ledger");
   const [salesLedger, setSalesLedger] = useState("Sales");
   const [companyStateCode, setCompanyStateCode] = useState("08");
@@ -29,7 +29,7 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
     apiFetch("/api/tally/settings")
       .then((d) => {
         setTallyUrl(d.tally_url || "http://127.0.0.1:9000");
-        setTallyCompany(d.tally_company || "AKFD JOB WORK");
+        setTallyCompany(d.tally_company || "");
         setPurchaseLedger(d.purchase_ledger || "Purchase Ledger");
         setSalesLedger(d.sales_ledger || "Sales");
         setCompanyStateCode(d.company_state_code || "08");

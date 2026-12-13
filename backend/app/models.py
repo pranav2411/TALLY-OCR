@@ -15,7 +15,7 @@ class TallyConfig(Base):
 
     id = Column(Integer, primary_key=True, default=1)
     tally_url = Column(String(500), nullable=False, default="http://127.0.0.1:9000")
-    tally_company = Column(String(255), nullable=False, default="AKFD JOB WORK")
+    tally_company = Column(String(255), nullable=False, default="")
     purchase_ledger = Column(String(255), nullable=False, default="Purchase Ledger")
     sales_ledger = Column(String(255), nullable=False, default="Sales")
     company_state_code = Column(String(10), nullable=False, default="08")
@@ -246,3 +246,104 @@ class ScannedInvoice(Base):
     tally_synced = Column(Boolean, nullable=False, default=False)
     tally_error = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class SalesOrder(Base):
+    __tablename__ = "sales_orders"
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    so_number = Column(String(100), unique=True, nullable=False, index=True)
+    so_date = Column(String(20), nullable=False)
+    delivery_date = Column(String(20), nullable=True, default="")
+    customer_name = Column(String(255), nullable=False)
+    customer_gst = Column(String(50), nullable=True, default="")
+    remarks = Column(Text, nullable=True, default="")
+    gst_percent = Column(Float, nullable=False, default=18.0)
+    gst_type = Column(String(20), nullable=False, default="CGST_SGST")
+    cgst_amount = Column(Float, nullable=False, default=0.0)
+    sgst_amount = Column(Float, nullable=False, default=0.0)
+    igst_amount = Column(Float, nullable=False, default=0.0)
+    freight_charges = Column(Float, nullable=False, default=0.0)
+    packing_charges = Column(Float, nullable=False, default=0.0)
+    other_charges = Column(Float, nullable=False, default=0.0)
+    other_charges_label = Column(String(100), nullable=True, default="")
+    round_off = Column(Float, nullable=False, default=0.0)
+    subtotal = Column(Float, nullable=False, default=0.0)
+    gst_amount = Column(Float, nullable=False, default=0.0)
+    grand_total = Column(Float, nullable=False, default=0.0)
+    status = Column(String(50), nullable=False, default="OPEN")  # OPEN, INVOICED, CLOSED
+    voucher_type = Column(String(100), nullable=False, default="Sales Order")
+    tally_synced = Column(Boolean, nullable=False, default=False)
+    tally_voucher_number = Column(String(100), nullable=True)
+    tally_error = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    items = relationship("SalesOrderItem", back_populates="so", cascade="all, delete-orphan")
+
+
+class SalesOrderItem(Base):
+    __tablename__ = "sales_order_items"
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    so_id = Column(String(36), ForeignKey("sales_orders.id", ondelete="CASCADE"), nullable=False)
+    item_name = Column(String(255), nullable=False)
+    hsn_code = Column(String(50), nullable=True, default="")
+    quantity = Column(Float, nullable=False, default=1.0)
+    unit = Column(String(50), nullable=False, default="pcs")
+    rate = Column(Float, nullable=False, default=0.0)
+    gst_percent = Column(Float, nullable=False, default=18.0)
+    amount = Column(Float, nullable=False, default=0.0)
+
+    so = relationship("SalesOrder", back_populates="items")
+
+
+class SalesInvoice(Base):
+    __tablename__ = "sales_invoices"
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    invoice_number = Column(String(100), unique=True, nullable=False, index=True)
+    invoice_date = Column(String(20), nullable=False)
+    customer_name = Column(String(255), nullable=False)
+    customer_gst = Column(String(50), nullable=True, default="")
+    so_id = Column(String(36), ForeignKey("sales_orders.id", ondelete="SET NULL"), nullable=True)
+    so_number = Column(String(100), nullable=True, default="")
+    pi_id = Column(String(36), ForeignKey("proforma_invoices.id", ondelete="SET NULL"), nullable=True)
+    pi_number = Column(String(100), nullable=True, default="")
+    remarks = Column(Text, nullable=True, default="")
+    gst_percent = Column(Float, nullable=False, default=18.0)
+    gst_type = Column(String(20), nullable=False, default="CGST_SGST")
+    cgst_amount = Column(Float, nullable=False, default=0.0)
+    sgst_amount = Column(Float, nullable=False, default=0.0)
+    igst_amount = Column(Float, nullable=False, default=0.0)
+    freight_charges = Column(Float, nullable=False, default=0.0)
+    packing_charges = Column(Float, nullable=False, default=0.0)
+    other_charges = Column(Float, nullable=False, default=0.0)
+    other_charges_label = Column(String(100), nullable=True, default="")
+    round_off = Column(Float, nullable=False, default=0.0)
+    subtotal = Column(Float, nullable=False, default=0.0)
+    gst_amount = Column(Float, nullable=False, default=0.0)
+    grand_total = Column(Float, nullable=False, default=0.0)
+    status = Column(String(50), nullable=False, default="ISSUED")
+    voucher_type = Column(String(100), nullable=False, default="Sales")
+    tally_synced = Column(Boolean, nullable=False, default=False)
+    tally_voucher_number = Column(String(100), nullable=True)
+    tally_error = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    items = relationship("SalesInvoiceItem", back_populates="invoice", cascade="all, delete-orphan")
+
+
+class SalesInvoiceItem(Base):
+    __tablename__ = "sales_invoice_items"
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    invoice_id = Column(String(36), ForeignKey("sales_invoices.id", ondelete="CASCADE"), nullable=False)
+    item_name = Column(String(255), nullable=False)
+    hsn_code = Column(String(50), nullable=True, default="")
+    quantity = Column(Float, nullable=False, default=1.0)
+    unit = Column(String(50), nullable=False, default="pcs")
+    rate = Column(Float, nullable=False, default=0.0)
+    gst_percent = Column(Float, nullable=False, default=18.0)
+    amount = Column(Float, nullable=False, default=0.0)
+
+    invoice = relationship("SalesInvoice", back_populates="items")

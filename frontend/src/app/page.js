@@ -4,8 +4,10 @@ import {
   Boxes,
   Building2,
   Calculator,
+  ClipboardList,
   FileText,
   LayoutDashboard,
+  Receipt,
   RefreshCw,
   ScanLine,
   Settings,
@@ -15,6 +17,8 @@ import { apiFetch, formatINR } from "@/lib/api";
 import { useUiDialog } from "@/components/UiDialogProvider";
 import TallySettingsModal from "@/components/TallySettingsModal";
 import PurchaseOrdersTab from "@/components/PurchaseOrdersTab";
+import SalesOrdersTab from "@/components/SalesOrdersTab";
+import SalesInvoicesTab from "@/components/SalesInvoicesTab";
 import ProformaInvoicesTab from "@/components/ProformaInvoicesTab";
 import StockTab from "@/components/StockTab";
 import BomCostingTab from "@/components/BomCostingTab";
@@ -24,6 +28,8 @@ import VendorsTab from "@/components/VendorsTab";
 const NAV_ITEMS = [
   { id: "dashboard", label: "Overview", icon: LayoutDashboard },
   { id: "po", label: "Purchase Orders", icon: ShoppingCart },
+  { id: "so", label: "Sales Orders", icon: ClipboardList },
+  { id: "si", label: "Sales Invoices", icon: Receipt },
   { id: "pi", label: "Proforma Invoices", icon: FileText },
   { id: "stock", label: "Stock", icon: Boxes },
   { id: "bom", label: "BOM & Costing", icon: Calculator },
@@ -34,11 +40,12 @@ const NAV_ITEMS = [
 export default function HomePage() {
   const { showAlert } = useUiDialog();
   const [activeTab, setActiveTab] = useState("dashboard");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tallyStatus, setTallyStatus] = useState({
     connected: false,
     url: "http://127.0.0.1:9000",
-    company: "AKFD JOB WORK",
+    company: "",
     status: "Checking...",
   });
   const [stockItems, setStockItems] = useState([]);
@@ -80,6 +87,12 @@ export default function HomePage() {
 
   useEffect(() => {
     refreshAll();
+    const timer = setInterval(() => {
+      apiFetch("/api/tally/status")
+        .then((st) => setTallyStatus(st))
+        .catch(() => {});
+    }, 25000);
+    return () => clearInterval(timer);
   }, []);
 
   async function handleQuickSyncAll() {
@@ -102,15 +115,10 @@ export default function HomePage() {
       <header className="no-print sticky top-0 z-40 border-b border-border bg-surface/95 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
           <div className="flex items-center gap-3">
-            <span className="flex h-7 w-7 items-center justify-center border border-foreground bg-foreground font-mono text-xs font-semibold text-surface">
-              AK
-            </span>
+            <img src="/logo.svg" alt="Tally ERP" className="h-7 w-7 border border-foreground" />
             <div className="flex items-baseline gap-2">
               <span className="text-sm font-semibold tracking-tight text-foreground">
-                AKFD Tally ERP
-              </span>
-              <span className="hidden font-mono text-xs text-muted sm:inline">
-                / PO · PI · Stock · Costing · OCR
+                Tally ERP
               </span>
               <span
                 className={`border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider ${
@@ -144,33 +152,48 @@ export default function HomePage() {
             </button>
           </div>
         </div>
-
-        {/* Crisp Tab Bar */}
-        <div className="border-t border-border bg-background/80">
-          <div className="mx-auto flex max-w-7xl overflow-x-auto px-4 sm:px-6">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => setActiveTab(item.id)}
-                  className={`inline-flex items-center gap-2 whitespace-nowrap border-b-2 px-3.5 py-2.5 font-mono text-xs uppercase tracking-wider transition-colors ${
-                    active
-                      ? "border-accent bg-surface font-semibold text-foreground"
-                      : "border-transparent text-muted hover:text-foreground"
-                  }`}
-                >
-                  <Icon className={`h-3.5 w-3.5 ${active ? "text-accent" : ""}`} />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
       </header>
 
+      {/* Left Collapsible Hover Vertical Sidebar */}
+      <aside
+        onMouseEnter={() => setSidebarOpen(true)}
+        onMouseLeave={() => setSidebarOpen(false)}
+        className={`no-print fixed left-0 top-14 bottom-0 z-30 flex flex-col border-r border-border bg-surface/95 backdrop-blur-md transition-all duration-200 ease-in-out ${
+          sidebarOpen ? "w-56 shadow-xl" : "w-14"
+        }`}
+      >
+        <nav className="flex-1 space-y-1 overflow-y-auto overflow-x-hidden py-3">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                title={item.label}
+                onClick={() => setActiveTab(item.id)}
+                className={`flex w-full items-center gap-3 border-l-2 px-4 py-2.5 text-left font-mono text-xs uppercase tracking-wider transition-colors ${
+                  active
+                    ? "border-accent bg-background font-semibold text-foreground"
+                    : "border-transparent text-muted hover:bg-background/60 hover:text-foreground"
+                }`}
+              >
+                <Icon className={`h-4 w-4 shrink-0 ${active ? "text-accent" : ""}`} />
+                <span
+                  className={`whitespace-nowrap transition-opacity duration-150 ${
+                    sidebarOpen ? "opacity-100" : "pointer-events-none opacity-0"
+                  }`}
+                >
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+      </aside>
+
       {/* Main Workspace */}
+      <div className="pl-14 flex-1 flex flex-col">
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
         <div className={activeTab === "dashboard" ? "" : "hidden"}>
           <div className="space-y-6">
@@ -274,6 +297,16 @@ export default function HomePage() {
             <PurchaseOrdersTab stockItems={stockItems} prefillItem={reorderItem} />
           </div>
         )}
+        {(overviewReady || activeTab === "so") && (
+          <div className={activeTab === "so" ? "" : "hidden"}>
+            <SalesOrdersTab stockItems={stockItems} boms={boms} onChanged={refreshAll} />
+          </div>
+        )}
+        {(overviewReady || activeTab === "si") && (
+          <div className={activeTab === "si" ? "" : "hidden"}>
+            <SalesInvoicesTab stockItems={stockItems} boms={boms} onChanged={refreshAll} />
+          </div>
+        )}
         {(overviewReady || activeTab === "pi") && (
           <div className={activeTab === "pi" ? "" : "hidden"}>
             <ProformaInvoicesTab boms={boms} />
@@ -297,7 +330,7 @@ export default function HomePage() {
         )}
         {(overviewReady || activeTab === "ocr") && (
           <div className={activeTab === "ocr" ? "" : "hidden"}>
-            <OcrInvoicesTab onChanged={refreshAll} />
+            <OcrInvoicesTab stockItems={stockItems} onChanged={refreshAll} />
           </div>
         )}
         {(overviewReady || activeTab === "vendors") && (
@@ -306,6 +339,7 @@ export default function HomePage() {
           </div>
         )}
       </main>
+      </div>
 
       <TallySettingsModal
         open={settingsOpen}

@@ -1,5 +1,6 @@
 import logging
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -18,6 +19,7 @@ _supplier_cache = {"at": 0.0, "rows": []}
 _customer_cache = {"at": 0.0, "rows": []}
 _stock_cache = {"at": 0.0, "items": {}}
 _po_cache = {"at": 0.0, "rows": []}
+_tally_lock = threading.Lock()
 
 
 def get_ledger_mapping_config(db=None) -> Dict[str, str]:
@@ -62,7 +64,7 @@ def get_runtime_tally_config(db=None) -> Tuple[str, str, str, str]:
             url = (cfg.tally_url or settings.TALLY_URL or "http://127.0.0.1:9000").strip().rstrip("/")
             if "localhost" in url:
                 url = url.replace("localhost", "127.0.0.1")
-            company = (cfg.tally_company or settings.TALLY_COMPANY or "AKFD JOB WORK").strip()
+            company = (cfg.tally_company or settings.TALLY_COMPANY or "").strip()
             ledger = (cfg.purchase_ledger or settings.TALLY_PURCHASE_LEDGER or "Purchase Ledger").strip()
             gemini_key = (cfg.gemini_api_key or settings.GEMINI_API_KEY or "").strip()
             return url, company, ledger, gemini_key
@@ -154,12 +156,13 @@ def send_tally_request(xml_content: str, timeout: int = 20, custom_url: Optional
         headers={
             "Content-Type": "text/xml;charset=utf-8",
             "Connection": "close",
-            "User-Agent": "AKFD-Tally-ERP/1.0",
+            "User-Agent": "Tally-ERP/1.0",
         },
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=timeout) as response:
-        return response.read().decode("utf-8", errors="ignore")
+    with _tally_lock:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            return response.read().decode("utf-8", errors="ignore")
 
 
 def get_tally_status(custom_url: Optional[str] = None, custom_company: Optional[str] = None) -> dict:
@@ -191,7 +194,7 @@ def get_tally_status(custom_url: Optional[str] = None, custom_company: Optional[
   </BODY>
 </ENVELOPE>"""
     try:
-        raw_xml = send_tally_request(xml_req, timeout=6, custom_url=url_to_use)
+        raw_xml = send_tally_request(xml_req, timeout=15, custom_url=url_to_use)
         companies = [clean_xml_text(m) for m in re.findall(r'<COMPANY NAME="([^"]+)"', raw_xml)]
         active_company = company_to_use if company_to_use in companies else (companies[0] if companies else company_to_use)
         return {
@@ -433,6 +436,45 @@ def fetch_tally_po_voucher_types() -> List[str]:
     raw_xml = send_tally_request(xml_req, timeout=15)
     names = [clean_xml_text(m.group(1)) for m in re.finditer(r'<VOUCHERTYPE NAME="([^"]+)"', raw_xml)]
     return [n for n in names if "purchase order" in n.lower()]
+
+
+def fetch_tally_sales_voucher_types() -> List[str]:
+    _, company_name, _, _ = get_runtime_tally_config()
+    xml_req = f"""<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Collection</TYPE>
+    <ID>SalesVTCol</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      <STATICVARIABLES>
+        <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+        <SVCURRENTCOMPANY>{xml_escape(company_name)}</SVCURRENTCOMPANY>
+      </STATICVARIABLES>
+      <TDL>
+        <TDLMESSAGE>
+          <COLLECTION NAME="SalesVTCol" ISINITIALIZE="Yes">
+            <TYPE>VoucherType</TYPE>
+            <FETCH>Name, Parent</FETCH>
+          </COLLECTION>
+        </TDLMESSAGE>
+      </TDL>
+    </DESC>
+  </BODY>
+</ENVELOPE>"""
+    raw_xml = send_tally_request(xml_req, timeout=15)
+    blocks = re.findall(r'<VOUCHERTYPE NAME="([^"]+)"[^>]*>(.*?)</VOUCHERTYPE>', raw_xml, re.DOTALL)
+    out = []
+    for name, content in blocks:
+        cname = clean_xml_text(name)
+        pm = re.search(r"<PARENT[^>]*>([^<]+)</PARENT>", content)
+        parent = clean_xml_text(pm.group(1)).lower() if pm else ""
+        if parent in {"sales", "sales order"} or "sales" in cname.lower():
+            if cname not in out:
+                out.append(cname)
+    return out
 
 
 def create_tally_ledger(
@@ -785,7 +827,7 @@ def create_tally_purchase_order(po_payload: dict) -> dict:
         )
 
     narration = f"PO: {po_number} | Ordered For: {po_payload.get('ordered_for') or '-'} | {po_payload.get('remarks') or ''}".strip()
-    remote_id = f"AKFD-PO-{po_number}-{uuid.uuid4().hex[:8]}"
+    remote_id = f"TALLY-PO-{po_number}-{uuid.uuid4().hex[:8]}"
     po_vch_type = str(po_payload.get("voucher_type") or "").strip() or settings.TALLY_PO_VOUCHER_TYPE or "Purchase Order"
     lmap = get_ledger_mapping_config()
 
@@ -883,7 +925,7 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
     sales_ledger = lmap["sales_ledger"]
     inventory_xml = []
     for it in pi_payload.get("items") or []:
-        it_name = str(it.get("product_name") or "Product").strip()
+        it_name = str(it.get("product_name") or it.get("item_name") or "Product").strip()
         qty = float(it.get("quantity") or 1.0)
         unit = normalize_tally_unit(it.get("unit") or "pcs")
         rate = float(it.get("rate") or 0.0)
@@ -908,13 +950,25 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         </ALLINVENTORYENTRIES.LIST>"""
         )
 
+    cgst_amt = float(pi_payload.get("cgst_amount") or 0)
+    sgst_amt = float(pi_payload.get("sgst_amount") or 0)
+    igst_amt = float(pi_payload.get("igst_amount") or 0)
+    if cgst_amt == 0 and sgst_amt == 0 and igst_amt == 0 and float(pi_payload.get("gst_amount") or 0) > 0:
+        if str(pi_payload.get("gst_type") or "").upper() == "IGST":
+            igst_amt = float(pi_payload.get("gst_amount") or 0)
+        else:
+            cgst_amt = float(pi_payload.get("gst_amount") or 0) / 2.0
+            sgst_amt = float(pi_payload.get("gst_amount") or 0) / 2.0
+
     extra_xml = []
     for lname, lamt in [
         (lmap["packing_ledger"], float(pi_payload.get("packing_charges") or 0)),
         (lmap["freight_ledger"], float(pi_payload.get("freight_charges") or 0)),
         ("Installation Charges", float(pi_payload.get("installation_charges") or 0)),
-        (lmap["cgst_ledger"], float(pi_payload.get("gst_amount") or 0) / 2.0),
-        (lmap["sgst_ledger"], float(pi_payload.get("gst_amount") or 0) / 2.0),
+        (str(pi_payload.get("other_charges_label") or "").strip() or lmap["other_ledger"], float(pi_payload.get("other_charges") or 0)),
+        (lmap["cgst_ledger"], cgst_amt),
+        (lmap["sgst_ledger"], sgst_amt),
+        (lmap["igst_ledger"], igst_amt),
     ]:
         if lamt > 0:
             extra_xml.append(
@@ -924,9 +978,20 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
             <AMOUNT>{round(lamt, 2):g}</AMOUNT>
           </ALLLEDGERENTRIES.LIST>"""
             )
+    ro_amt = float(pi_payload.get("round_off") or 0)
+    if ro_amt != 0:
+        is_pos = "No" if ro_amt > 0 else "Yes"
+        amt_str = f"{ro_amt:g}" if ro_amt > 0 else f"-{abs(ro_amt):g}"
+        extra_xml.append(
+            f"""<ALLLEDGERENTRIES.LIST>
+            <LEDGERNAME>{xml_escape(lmap["round_off_ledger"])}</LEDGERNAME>
+            <ISDEEMEDPOSITIVE>{is_pos}</ISDEEMEDPOSITIVE>
+            <AMOUNT>{amt_str}</AMOUNT>
+          </ALLLEDGERENTRIES.LIST>"""
+        )
 
     grand_total = float(pi_payload.get("grand_total") or 0)
-    remote_id = f"AKFD-PI-{pi_number}-{uuid.uuid4().hex[:8]}"
+    remote_id = f"TALLY-PI-{pi_number}-{uuid.uuid4().hex[:8]}"
     vch_type = str(pi_payload.get("voucher_type") or "Sales").strip() or "Sales"
 
     envelope = f"""<ENVELOPE>
@@ -1086,7 +1151,7 @@ def push_purchase_voucher_to_tally(
 
     final_amt = float(amount) if float(amount or 0) > 0 else computed_total
     full_narration = f"{narration} | PO Ref: {po_no}" if po_no else narration
-    remote_id = f"AKFD-BILL-{invoice_number}-{uuid.uuid4().hex[:8]}"
+    remote_id = f"TALLY-BILL-{invoice_number}-{uuid.uuid4().hex[:8]}"
 
     envelope = f"""<ENVELOPE>
   <HEADER>
@@ -1157,7 +1222,7 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
     sales_ledger = lmap["sales_ledger"]
     inventory_xml = []
     for it in pi_payload.get("items") or []:
-        it_name = str(it.get("product_name") or "Product").strip()
+        it_name = str(it.get("product_name") or it.get("item_name") or "Product").strip()
         qty = float(it.get("quantity") or 1.0)
         unit = normalize_tally_unit(it.get("unit") or "pcs")
         rate = float(it.get("rate") or 0.0)
@@ -1182,13 +1247,25 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         </ALLINVENTORYENTRIES.LIST>"""
         )
 
+    cgst_amt = float(pi_payload.get("cgst_amount") or 0)
+    sgst_amt = float(pi_payload.get("sgst_amount") or 0)
+    igst_amt = float(pi_payload.get("igst_amount") or 0)
+    if cgst_amt == 0 and sgst_amt == 0 and igst_amt == 0 and float(pi_payload.get("gst_amount") or 0) > 0:
+        if str(pi_payload.get("gst_type") or "").upper() == "IGST":
+            igst_amt = float(pi_payload.get("gst_amount") or 0)
+        else:
+            cgst_amt = float(pi_payload.get("gst_amount") or 0) / 2.0
+            sgst_amt = float(pi_payload.get("gst_amount") or 0) / 2.0
+
     extra_xml = []
     for lname, lamt in [
         (lmap["packing_ledger"], float(pi_payload.get("packing_charges") or 0)),
         (lmap["freight_ledger"], float(pi_payload.get("freight_charges") or 0)),
         ("Installation Charges", float(pi_payload.get("installation_charges") or 0)),
-        (lmap["cgst_ledger"], float(pi_payload.get("gst_amount") or 0) / 2.0),
-        (lmap["sgst_ledger"], float(pi_payload.get("gst_amount") or 0) / 2.0),
+        (str(pi_payload.get("other_charges_label") or "").strip() or lmap["other_ledger"], float(pi_payload.get("other_charges") or 0)),
+        (lmap["cgst_ledger"], cgst_amt),
+        (lmap["sgst_ledger"], sgst_amt),
+        (lmap["igst_ledger"], igst_amt),
     ]:
         if lamt > 0:
             extra_xml.append(
@@ -1198,9 +1275,20 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
             <AMOUNT>{round(lamt, 2):g}</AMOUNT>
           </ALLLEDGERENTRIES.LIST>"""
             )
+    ro_amt = float(pi_payload.get("round_off") or 0)
+    if ro_amt != 0:
+        is_pos = "No" if ro_amt > 0 else "Yes"
+        amt_str = f"{ro_amt:g}" if ro_amt > 0 else f"-{abs(ro_amt):g}"
+        extra_xml.append(
+            f"""<ALLLEDGERENTRIES.LIST>
+            <LEDGERNAME>{xml_escape(lmap["round_off_ledger"])}</LEDGERNAME>
+            <ISDEEMEDPOSITIVE>{is_pos}</ISDEEMEDPOSITIVE>
+            <AMOUNT>{amt_str}</AMOUNT>
+          </ALLLEDGERENTRIES.LIST>"""
+        )
 
     grand_total = float(pi_payload.get("grand_total") or 0)
-    remote_id = f"AKFD-PI-{pi_number}-{uuid.uuid4().hex[:8]}"
+    remote_id = f"TALLY-PI-{pi_number}-{uuid.uuid4().hex[:8]}"
     vch_type = str(pi_payload.get("voucher_type") or "Sales").strip() or "Sales"
 
     envelope = f"""<ENVELOPE>
@@ -1317,7 +1405,7 @@ def push_manufacturing_journal_to_tally(
           </BATCHALLOCATIONS.LIST>
         </INVENTORYENTRIESIN.LIST>"""
 
-    remote_id = f"AKFD-MFG-{uuid.uuid4().hex[:10]}"
+    remote_id = f"TALLY-MFG-{uuid.uuid4().hex[:10]}"
     envelope = f"""<ENVELOPE>
   <HEADER>
     <VERSION>1</VERSION>
@@ -1378,7 +1466,7 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
     sales_ledger = lmap["sales_ledger"]
     inventory_xml = []
     for it in pi_payload.get("items") or []:
-        it_name = str(it.get("product_name") or "Product").strip()
+        it_name = str(it.get("product_name") or it.get("item_name") or "Product").strip()
         qty = float(it.get("quantity") or 1.0)
         unit = normalize_tally_unit(it.get("unit") or "pcs")
         rate = float(it.get("rate") or 0.0)
@@ -1403,13 +1491,25 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         </ALLINVENTORYENTRIES.LIST>"""
         )
 
+    cgst_amt = float(pi_payload.get("cgst_amount") or 0)
+    sgst_amt = float(pi_payload.get("sgst_amount") or 0)
+    igst_amt = float(pi_payload.get("igst_amount") or 0)
+    if cgst_amt == 0 and sgst_amt == 0 and igst_amt == 0 and float(pi_payload.get("gst_amount") or 0) > 0:
+        if str(pi_payload.get("gst_type") or "").upper() == "IGST":
+            igst_amt = float(pi_payload.get("gst_amount") or 0)
+        else:
+            cgst_amt = float(pi_payload.get("gst_amount") or 0) / 2.0
+            sgst_amt = float(pi_payload.get("gst_amount") or 0) / 2.0
+
     extra_xml = []
     for lname, lamt in [
         (lmap["packing_ledger"], float(pi_payload.get("packing_charges") or 0)),
         (lmap["freight_ledger"], float(pi_payload.get("freight_charges") or 0)),
         ("Installation Charges", float(pi_payload.get("installation_charges") or 0)),
-        (lmap["cgst_ledger"], float(pi_payload.get("gst_amount") or 0) / 2.0),
-        (lmap["sgst_ledger"], float(pi_payload.get("gst_amount") or 0) / 2.0),
+        (str(pi_payload.get("other_charges_label") or "").strip() or lmap["other_ledger"], float(pi_payload.get("other_charges") or 0)),
+        (lmap["cgst_ledger"], cgst_amt),
+        (lmap["sgst_ledger"], sgst_amt),
+        (lmap["igst_ledger"], igst_amt),
     ]:
         if lamt > 0:
             extra_xml.append(
@@ -1419,9 +1519,20 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
             <AMOUNT>{round(lamt, 2):g}</AMOUNT>
           </ALLLEDGERENTRIES.LIST>"""
             )
+    ro_amt = float(pi_payload.get("round_off") or 0)
+    if ro_amt != 0:
+        is_pos = "No" if ro_amt > 0 else "Yes"
+        amt_str = f"{ro_amt:g}" if ro_amt > 0 else f"-{abs(ro_amt):g}"
+        extra_xml.append(
+            f"""<ALLLEDGERENTRIES.LIST>
+            <LEDGERNAME>{xml_escape(lmap["round_off_ledger"])}</LEDGERNAME>
+            <ISDEEMEDPOSITIVE>{is_pos}</ISDEEMEDPOSITIVE>
+            <AMOUNT>{amt_str}</AMOUNT>
+          </ALLLEDGERENTRIES.LIST>"""
+        )
 
     grand_total = float(pi_payload.get("grand_total") or 0)
-    remote_id = f"AKFD-PI-{pi_number}-{uuid.uuid4().hex[:8]}"
+    remote_id = f"TALLY-PI-{pi_number}-{uuid.uuid4().hex[:8]}"
     vch_type = str(pi_payload.get("voucher_type") or "Sales").strip() or "Sales"
 
     envelope = f"""<ENVELOPE>

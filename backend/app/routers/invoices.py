@@ -5,10 +5,11 @@ from pathlib import Path
 from typing import List, Optional
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import PurchaseOrder, ScannedInvoice, StockMovement
+from app.models import PurchaseOrder, ScannedInvoice, StockMovement, Vendor
 from app.services.costing_service import update_stock_weighted_avg
 from app.services.invoice_ocr import auto_crop_document_image, scan_invoice_file, transform_document_image
 from app.services.tally_service import push_purchase_voucher_to_tally
@@ -135,7 +136,8 @@ def scan_uploaded_invoice(file: UploadFile = File(...), db: Session = Depends(ge
     saved_path = UPLOAD_DIR / saved_name
     saved_path.write_bytes(content)
 
-    cropped_path = auto_crop_document_image(str(saved_path))
+    crop_info = auto_crop_document_image(str(saved_path))
+    cropped_path = crop_info["cropped_path"] if crop_info else None
     scan_target = cropped_path or str(saved_path)
     extracted = scan_invoice_file(scan_target)
 
@@ -152,10 +154,33 @@ def scan_uploaded_invoice(file: UploadFile = File(...), db: Session = Depends(ge
     extracted["file_path"] = f"/uploads/invoices/{saved_name}"
     if cropped_path:
         extracted["cropped_file_path"] = f"/uploads/invoices/{Path(cropped_path).name}"
+        extracted["auto_corners"] = crop_info.get("corners")
     else:
         extracted["cropped_file_path"] = None
+        extracted["auto_corners"] = None
     extracted["suggested_po"] = suggested_po
     return extracted
+
+
+@router.get("/check-duplicate")
+def check_duplicate_invoice(invoice_number: str = "", vendor_name: str = "", db: Session = Depends(get_db)):
+    inv_num = invoice_number.strip().lower()
+    v_name = vendor_name.strip().lower()
+    if not inv_num or not v_name:
+        return {"duplicate": False}
+    existing = (
+        db.query(ScannedInvoice)
+        .filter(
+            func.lower(ScannedInvoice.invoice_number) == inv_num,
+            func.lower(ScannedInvoice.vendor_name) == v_name,
+        )
+        .first()
+    )
+    return {
+        "duplicate": bool(existing),
+        "existing_id": existing.id if existing else None,
+        "existing_date": existing.invoice_date if existing else None,
+    }
 
 
 @router.get("")
@@ -167,8 +192,20 @@ def list_invoices(db: Session = Depends(get_db)):
 @router.post("", status_code=201)
 def save_and_process_invoice(payload: InvoiceSaveIn, db: Session = Depends(get_db)):
     inv_num = payload.invoice_number.strip()
-    if not inv_num or not payload.vendor_name.strip():
+    v_name_clean = payload.vendor_name.strip()
+    if not inv_num or not v_name_clean:
         raise HTTPException(status_code=400, detail="Invoice number and vendor name are required.")
+
+    dup = (
+        db.query(ScannedInvoice)
+        .filter(
+            func.lower(ScannedInvoice.invoice_number) == inv_num.lower(),
+            func.lower(ScannedInvoice.vendor_name) == v_name_clean.lower(),
+        )
+        .first()
+    )
+    if dup:
+        raise HTTPException(status_code=409, detail=f"Duplicate bill: Invoice {inv_num} from {v_name_clean} already exists.")
 
     inv_date = (payload.invoice_date or "").strip() or datetime.now().strftime("%Y-%m-%d")
     items_dicts = [it.model_dump() for it in payload.items]
@@ -271,6 +308,10 @@ def save_and_process_invoice(payload: InvoiceSaveIn, db: Session = Depends(get_d
         status="VERIFIED",
     )
     db.add(inv)
+    # Ensure vendor is saved in local Vendor master
+    v_name = payload.vendor_name.strip()
+    if v_name and not db.query(Vendor).filter(Vendor.name == v_name).first():
+        db.add(Vendor(name=v_name, gstin=(payload.vendor_gst or "").strip().upper(), tally_synced=False))
     db.flush()
 
     if payload.push_to_tally:

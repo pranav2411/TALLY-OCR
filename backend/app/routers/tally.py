@@ -11,6 +11,7 @@ from app.services.tally_service import (
     fetch_tally_customers,
     fetch_tally_ledgers,
     fetch_tally_po_voucher_types,
+    fetch_tally_sales_voucher_types,
     fetch_tally_stock_groups,
     fetch_tally_stock_items,
     fetch_tally_suppliers,
@@ -249,6 +250,17 @@ def list_po_voucher_types():
     except Exception:
         pass
     return {"voucher_types": ["Purchase Order (PART)", "Purchase Order (JOB WORK)", "Purchase Order"]}
+
+
+@router.get("/sales-voucher-types")
+def list_sales_voucher_types():
+    try:
+        vtypes = fetch_tally_sales_voucher_types()
+        if vtypes:
+            return {"voucher_types": vtypes}
+    except Exception:
+        pass
+    return {"voucher_types": ["Sales", "Retail", "Wholesale", "Project", "Online", "Export"]}
 
 
 @router.get("/ledgers")
