@@ -13,8 +13,12 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata = {
-  title: "Tally ERP — Live Tally, PO, SO, PI, Stock, Costing & OCR",
-  description: "Standalone Tally Prime ERP & OCR Invoice Suite",
+  title: "Tally Live ERP — Live Tally, PO, SO, PI, Stock, Costing & OCR",
+  description: "Standalone Tally Live ERP & OCR Invoice Suite",
+  icons: {
+    icon: "/logo.svg",
+    shortcut: "/logo.svg",
+  },
 };
 
 export default function RootLayout({ children }) {

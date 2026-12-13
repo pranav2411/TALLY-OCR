@@ -448,9 +448,12 @@ export default function SalesOrdersTab({ stockItems = [], boms = [], onChanged }
           </div>
           <div className="space-y-4">
             <div className="flex justify-between border-b border-foreground pb-3">
-              <div>
-                <div className="font-mono text-xs uppercase text-muted">Sales Order</div>
-                <h2 className="text-xl font-bold">Tally ERP</h2>
+              <div className="flex items-center gap-3">
+                <img src="/logo.svg" alt="Tally Live ERP" className="h-9 w-9 border border-foreground" />
+                <div>
+                  <div className="font-mono text-xs uppercase text-muted">Sales Order</div>
+                  <h2 className="text-xl font-bold">Tally Live ERP</h2>
+                </div>
               </div>
               <div className="text-right font-mono text-xs">
                 <div className="text-base font-bold">{printSo.so_number}</div>

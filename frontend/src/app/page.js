@@ -115,10 +115,10 @@ export default function HomePage() {
       <header className="no-print sticky top-0 z-40 border-b border-border bg-surface/95 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
           <div className="flex items-center gap-3">
-            <img src="/logo.svg" alt="Tally ERP" className="h-7 w-7 border border-foreground" />
+            <img src="/logo.svg" alt="Tally Live ERP" className="h-7 w-7 border border-foreground" />
             <div className="flex items-baseline gap-2">
               <span className="text-sm font-semibold tracking-tight text-foreground">
-                Tally ERP
+                Tally Live ERP
               </span>
               <span
                 className={`border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider ${

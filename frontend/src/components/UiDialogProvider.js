@@ -62,13 +62,16 @@ export default function UiDialogProvider({ children }) {
           }}
         >
           <div className="w-full max-w-md border border-foreground bg-surface p-5 shadow-xl">
-            <div className="border-b border-border pb-2.5">
-              <span className="font-mono text-[10px] uppercase tracking-wider text-accent">
-                Tally ERP
-              </span>
-              <h3 className="mt-0.5 text-sm font-semibold tracking-tight text-foreground">
-                {dialog.title}
-              </h3>
+            <div className="flex items-center gap-2.5 border-b border-border pb-2.5">
+              <img src="/logo.svg" alt="Tally Live ERP" className="h-6 w-6 border border-foreground" />
+              <div>
+                <span className="font-mono text-[10px] uppercase tracking-wider text-accent">
+                  Tally Live ERP
+                </span>
+                <h3 className="mt-0.5 text-sm font-semibold tracking-tight text-foreground">
+                  {dialog.title}
+                </h3>
+              </div>
             </div>
             <div className="mt-3 whitespace-pre-line font-mono text-xs leading-relaxed text-foreground">
               {dialog.message}

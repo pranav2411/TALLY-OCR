@@ -30,9 +30,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-ChildItem -Path '%~d
 echo.
 echo SUCCESS! This PC now trusts apps signed by Pranav Khandelwal.
 
-set EXE_FILE=%~dp0AKFD Tally ERP Setup 1.0.0.exe
+set EXE_FILE=%~dp0Tally Live ERP Setup 1.0.0.exe
 if exist "%EXE_FILE%" (
-    echo Launching AKFD Tally ERP Setup...
+    echo Launching Tally Live ERP Setup...
     start "" "%EXE_FILE%"
 ) else (
     pause

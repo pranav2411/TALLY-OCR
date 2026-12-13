@@ -594,9 +594,12 @@ export default function PurchaseOrdersTab({ stockItems, prefillItem }) {
 
           <div className="space-y-4">
             <div className="flex flex-wrap items-start justify-between border-b border-foreground pb-4">
-              <div>
-                <div className="font-mono text-xs uppercase tracking-wider text-muted">Purchase Order</div>
-                <h2 className="mt-1 text-xl font-bold text-foreground">Tally ERP</h2>
+              <div className="flex items-center gap-3">
+                <img src="/logo.svg" alt="Tally Live ERP" className="h-9 w-9 border border-foreground" />
+                <div>
+                  <div className="font-mono text-xs uppercase tracking-wider text-muted">Purchase Order</div>
+                  <h2 className="mt-0.5 text-xl font-bold text-foreground">Tally Live ERP</h2>
+                </div>
               </div>
               <div className="text-right font-mono text-xs">
                 <div className="text-base font-bold text-foreground">{printPo.po_number}</div>
