@@ -4,6 +4,7 @@ import { CheckCircle2, Plus, Printer, RefreshCw, Send, Trash2, X } from "lucide-
 import { apiFetch, formatINR } from "@/lib/api";
 import SearchableInput from "@/components/SearchableInput";
 import { useUiDialog } from "@/components/UiDialogProvider";
+import TallyDocumentModal from "@/components/TallyDocumentModal";
 
 export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged }) {
   const { showAlert, showConfirm } = useUiDialog();
@@ -509,73 +510,39 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
       </div>
 
       {printInv && (
-        <div className="border border-foreground bg-surface p-6">
-          <div className="no-print mb-4 flex items-center justify-between border-b border-border pb-3">
-            <span className="font-mono text-xs font-semibold uppercase tracking-wider text-accent">Printable Tax Invoice</span>
-            <div className="flex gap-2">
-              <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 bg-foreground px-4 py-1.5 font-mono text-xs font-medium text-surface hover:bg-accent">
-                <Printer className="h-3.5 w-3.5" /> PRINT / SAVE PDF
-              </button>
-              <button type="button" onClick={() => setPrintInv(null)} className="border border-border px-2.5 py-1.5 text-muted hover:text-foreground">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-          <div className="space-y-4">
-            <div className="flex justify-between border-b border-foreground pb-3">
-              <div className="flex items-center gap-3">
-                <img src="/logo.svg" alt="Tally Live ERP" className="h-9 w-9 border border-foreground" />
-                <div>
-                  <div className="font-mono text-xs uppercase text-muted">Tax Invoice</div>
-                  <h2 className="text-xl font-bold">Tally Live ERP</h2>
-                </div>
-              </div>
-              <div className="text-right font-mono text-xs">
-                <div className="text-base font-bold">{printInv.invoice_number}</div>
-                <div className="text-muted">Date: {printInv.invoice_date}</div>
-                {printInv.so_number && <div className="text-muted">SO Ref: {printInv.so_number}</div>}
-              </div>
-            </div>
-            <div className="border border-border p-3 text-sm">
-              <div className="font-mono text-[10px] uppercase text-muted">Bill To</div>
-              <div className="font-semibold">{printInv.customer_name}</div>
-              {printInv.customer_gst && <div className="font-mono text-xs text-muted">GSTIN: {printInv.customer_gst}</div>}
-            </div>
-            <table className="w-full border-collapse border border-border text-left text-xs">
-              <thead className="bg-background font-mono text-[10px] uppercase text-muted">
-                <tr>
-                  <th className="border border-border px-3 py-2">#</th>
-                  <th className="border border-border px-3 py-2">Item</th>
-                  <th className="border border-border px-3 py-2">HSN</th>
-                  <th className="border border-border px-3 py-2 text-right">Qty</th>
-                  <th className="border border-border px-3 py-2">Unit</th>
-                  <th className="border border-border px-3 py-2 text-right">Rate</th>
-                  <th className="border border-border px-3 py-2 text-right">Amount</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(printInv.items || []).map((it, i) => (
-                  <tr key={i}>
-                    <td className="border border-border px-3 py-2 font-mono">{i + 1}</td>
-                    <td className="border border-border px-3 py-2">{it.item_name}</td>
-                    <td className="border border-border px-3 py-2 font-mono">{it.hsn_code || "-"}</td>
-                    <td className="border border-border px-3 py-2 text-right font-mono">{it.quantity}</td>
-                    <td className="border border-border px-3 py-2 font-mono">{it.unit}</td>
-                    <td className="border border-border px-3 py-2 text-right font-mono">{formatINR(it.rate)}</td>
-                    <td className="border border-border px-3 py-2 text-right font-mono font-semibold">{formatINR(it.amount)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="flex justify-end font-mono text-xs">
-              <div className="w-64 space-y-1">
-                <div className="flex justify-between"><span className="text-muted">Subtotal:</span><span>{formatINR(printInv.subtotal)}</span></div>
-                <div className="flex justify-between"><span className="text-muted">GST:</span><span>{formatINR(printInv.gst_amount)}</span></div>
-                <div className="flex justify-between border-t border-foreground pt-1 text-sm font-bold"><span>Grand Total:</span><span>{formatINR(printInv.grand_total)}</span></div>
-              </div>
-            </div>
-          </div>
-        </div>
+        <TallyDocumentModal
+          doc={{
+            docTitle: "TAX INVOICE",
+            voucher_type: printInv.voucher_type || "Sales",
+            numberLabel: "Invoice No.",
+            number: printInv.invoice_number,
+            date: printInv.invoice_date,
+            reference: printInv.so_number || "",
+            status: printInv.status,
+            tally_synced: printInv.tally_synced,
+            partyLabel: "Buyer (Bill To)",
+            party_name: printInv.customer_name,
+            party_gst: printInv.customer_gst,
+            party_address: printInv.customer_address,
+            party_phone: printInv.customer_phone,
+            party_state: printInv.customer_state,
+            subtotal: printInv.subtotal,
+            cgst_amount: printInv.cgst_amount,
+            sgst_amount: printInv.sgst_amount,
+            igst_amount: printInv.igst_amount,
+            gst_amount: printInv.gst_amount,
+            gst_percent: printInv.gst_percent,
+            freight_charges: printInv.freight_charges,
+            packing_charges: printInv.packing_charges,
+            other_charges: printInv.other_charges,
+            other_charges_label: printInv.other_charges_label,
+            round_off: printInv.round_off,
+            grand_total: printInv.grand_total,
+            notes: printInv.notes,
+            items: printInv.items,
+          }}
+          onClose={() => setPrintInv(null)}
+        />
       )}
     </div>
   );

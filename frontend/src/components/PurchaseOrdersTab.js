@@ -4,6 +4,7 @@ import { Plus, Printer, RefreshCw, Send, Trash2, CheckCircle2, AlertCircle, X } 
 import { apiFetch, formatINR } from "@/lib/api";
 import SearchableInput from "@/components/SearchableInput";
 import { useUiDialog } from "@/components/UiDialogProvider";
+import TallyDocumentModal from "@/components/TallyDocumentModal";
 
 export default function PurchaseOrdersTab({ stockItems, prefillItem }) {
   const { showAlert, showConfirm } = useUiDialog();
@@ -593,116 +594,42 @@ export default function PurchaseOrdersTab({ stockItems, prefillItem }) {
       </div>
 
       {printPo && (
-        <div className="border border-foreground bg-surface p-6">
-          <div className="no-print mb-4 flex items-center justify-between border-b border-border pb-3">
-            <span className="font-mono text-xs font-semibold uppercase tracking-wider text-accent">Printable Purchase Order</span>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 bg-foreground px-4 py-1.5 font-mono text-xs font-medium text-surface hover:bg-accent"
-              >
-                <Printer className="h-3.5 w-3.5" /> PRINT / SAVE PDF
-              </button>
-              <button type="button" onClick={() => setPrintPo(null)} className="border border-border px-2.5 py-1.5 text-muted hover:text-foreground">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-start justify-between border-b border-foreground pb-4">
-              <div className="flex items-center gap-3">
-                <img src="/logo.svg" alt="Tally Live ERP" className="h-9 w-9 border border-foreground" />
-                <div>
-                  <div className="font-mono text-xs uppercase tracking-wider text-muted">Purchase Order</div>
-                  <h2 className="mt-0.5 text-xl font-bold text-foreground">Tally Live ERP</h2>
-                </div>
-              </div>
-              <div className="text-right font-mono text-xs">
-                <div className="text-base font-bold text-foreground">{printPo.po_number}</div>
-                <div className="text-muted">Date: {printPo.po_date}</div>
-                {printPo.voucher_type && <div className="text-muted">{printPo.voucher_type}</div>}
-              </div>
-            </div>
-
-            <div className="border border-border p-3 text-sm">
-              <div className="font-mono text-[10px] uppercase text-muted">Supplier</div>
-              <div className="font-semibold text-foreground">{printPo.supplier_name}</div>
-              {printPo.supplier_gst && <div className="font-mono text-xs text-muted">GSTIN: {printPo.supplier_gst}</div>}
-            </div>
-
-            <table className="w-full border-collapse border border-border text-left text-xs">
-              <thead className="bg-background font-mono text-[10px] uppercase text-muted">
-                <tr>
-                  <th className="border border-border px-3 py-2">#</th>
-                  <th className="border border-border px-3 py-2">Item</th>
-                  <th className="border border-border px-3 py-2 text-right">Qty</th>
-                  <th className="border border-border px-3 py-2">Unit</th>
-                  <th className="border border-border px-3 py-2 text-right">Rate</th>
-                  <th className="border border-border px-3 py-2 text-right">Amount</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(printPo.items || []).map((it, idx) => (
-                  <tr key={idx}>
-                    <td className="border border-border px-3 py-2 font-mono">{idx + 1}</td>
-                    <td className="border border-border px-3 py-2">{it.item_name}</td>
-                    <td className="border border-border px-3 py-2 text-right font-mono">{it.quantity}</td>
-                    <td className="border border-border px-3 py-2 font-mono">{it.unit}</td>
-                    <td className="border border-border px-3 py-2 text-right font-mono">{formatINR(it.rate)}</td>
-                    <td className="border border-border px-3 py-2 text-right font-mono font-semibold">{formatINR(it.amount)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-
-            <div className="flex justify-end">
-              <div className="w-64 space-y-1 font-mono text-xs">
-                {printPo.subtotal != null && (
-                  <div className="flex justify-between">
-                    <span className="text-muted">Subtotal:</span>
-                    <span>{formatINR(printPo.subtotal)}</span>
-                  </div>
-                )}
-                {Number(printPo.freight_charges || 0) > 0 && (
-                  <div className="flex justify-between">
-                    <span className="text-muted">Freight:</span>
-                    <span>{formatINR(printPo.freight_charges)}</span>
-                  </div>
-                )}
-                {Number(printPo.packing_charges || 0) > 0 && (
-                  <div className="flex justify-between">
-                    <span className="text-muted">Packing:</span>
-                    <span>{formatINR(printPo.packing_charges)}</span>
-                  </div>
-                )}
-                {Number(printPo.other_charges || 0) > 0 && (
-                  <div className="flex justify-between">
-                    <span className="text-muted">{printPo.other_charges_label || "Other"}:</span>
-                    <span>{formatINR(printPo.other_charges)}</span>
-                  </div>
-                )}
-                {Number(printPo.cgst_amount || 0) > 0 && (
-                  <div className="flex justify-between">
-                    <span className="text-muted">CGST + SGST:</span>
-                    <span>{formatINR(Number(printPo.cgst_amount) + Number(printPo.sgst_amount || 0))}</span>
-                  </div>
-                )}
-                {Number(printPo.igst_amount || 0) > 0 && (
-                  <div className="flex justify-between">
-                    <span className="text-muted">IGST:</span>
-                    <span>{formatINR(printPo.igst_amount)}</span>
-                  </div>
-                )}
-                <div className="flex justify-between border-t border-foreground pt-1 text-sm font-bold">
-                  <span>Grand Total:</span>
-                  <span>{formatINR(printPo.grand_total)}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+        <TallyDocumentModal
+          doc={{
+            docTitle: "PURCHASE ORDER",
+            voucher_type: printPo.voucher_type || "Purchase Order",
+            numberLabel: "PO No.",
+            number: printPo.po_number,
+            date: printPo.po_date,
+            reference: printPo.ordered_for || "",
+            status: printPo.status,
+            tally_synced: printPo.tally_synced,
+            delivery_terms: printPo.delivery_terms,
+            payment_terms: printPo.payment_terms,
+            ordered_for: printPo.ordered_for,
+            partyLabel: "Supplier (Vendor)",
+            party_name: printPo.supplier_name,
+            party_gst: printPo.supplier_gst,
+            party_address: printPo.supplier_address,
+            party_phone: printPo.supplier_phone,
+            party_state: printPo.supplier_state,
+            subtotal: printPo.subtotal,
+            cgst_amount: printPo.cgst_amount,
+            sgst_amount: printPo.sgst_amount,
+            igst_amount: printPo.igst_amount,
+            gst_amount: printPo.gst_amount,
+            gst_percent: printPo.gst_percent,
+            freight_charges: printPo.freight_charges,
+            packing_charges: printPo.packing_charges,
+            other_charges: printPo.other_charges,
+            other_charges_label: printPo.other_charges_label,
+            round_off: printPo.round_off,
+            grand_total: printPo.grand_total,
+            notes: printPo.remarks,
+            items: printPo.items,
+          }}
+          onClose={() => setPrintPo(null)}
+        />
       )}
     </div>
   );

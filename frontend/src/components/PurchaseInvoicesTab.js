@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, Eye, RefreshCw, Search, Send, Trash2, X } from "lucide-react";
 import { apiFetch, formatINR } from "@/lib/api";
 import { useUiDialog } from "@/components/UiDialogProvider";
+import TallyDocumentModal from "@/components/TallyDocumentModal";
 
 export default function PurchaseInvoicesTab({ onChanged }) {
   const { showAlert, showConfirm } = useUiDialog();
@@ -189,47 +190,36 @@ export default function PurchaseInvoicesTab({ onChanged }) {
       </div>
 
       {viewInv && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-2xl border border-foreground bg-surface p-6 shadow-xl">
-            <div className="flex items-center justify-between border-b border-border pb-3">
-              <div>
-                <span className="font-mono text-[10px] uppercase tracking-wider text-accent">Purchase Invoice</span>
-                <h3 className="text-base font-semibold text-foreground">
-                  {viewInv.invoice_number} — {viewInv.vendor_name}
-                </h3>
-              </div>
-              <button onClick={() => setViewInv(null)} className="border border-border p-1.5 text-muted hover:border-foreground hover:text-foreground">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="mt-4 overflow-x-auto border border-border">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-border bg-background font-mono text-[10px] uppercase text-muted">
-                  <tr>
-                    <th className="px-3 py-2">Item</th>
-                    <th className="px-3 py-2 text-right">Qty</th>
-                    <th className="px-3 py-2 text-right">Rate</th>
-                    <th className="px-3 py-2 text-right">Total</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {(viewInv.items || []).map((it, idx) => (
-                    <tr key={idx}>
-                      <td className="px-3 py-2 font-medium">{it.item_name}</td>
-                      <td className="px-3 py-2 text-right font-mono">{it.quantity} {it.unit}</td>
-                      <td className="px-3 py-2 text-right font-mono">{formatINR(it.rate)}</td>
-                      <td className="px-3 py-2 text-right font-mono font-semibold">{formatINR(it.total)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="mt-4 flex justify-between font-mono text-xs">
-              <span className="text-muted">Date: {viewInv.invoice_date} · PO: {viewInv.po_number || "-"}</span>
-              <span className="font-semibold text-foreground">Grand Total: {formatINR(viewInv.total_amount)}</span>
-            </div>
-          </div>
-        </div>
+        <TallyDocumentModal
+          doc={{
+            docTitle: "PURCHASE INVOICE",
+            voucher_type: "Purchase",
+            numberLabel: "Invoice No.",
+            number: viewInv.invoice_number,
+            date: viewInv.invoice_date,
+            reference: viewInv.po_number || "",
+            status: viewInv.status,
+            tally_synced: viewInv.tally_synced,
+            stock_group: viewInv.stock_group,
+            partyLabel: "Supplier (Vendor)",
+            party_name: viewInv.vendor_name,
+            party_gst: viewInv.vendor_gst,
+            subtotal: viewInv.subtotal,
+            cgst_amount: viewInv.cgst_amount,
+            sgst_amount: viewInv.sgst_amount,
+            igst_amount: viewInv.igst_amount,
+            gst_amount: viewInv.gst_amount,
+            gst_percent: viewInv.gst_percent,
+            freight_charges: viewInv.freight_charges,
+            packing_charges: viewInv.packing_charges,
+            other_charges: viewInv.other_charges,
+            other_charges_label: viewInv.other_charges_label,
+            round_off: viewInv.round_off,
+            grand_total: viewInv.total_amount,
+            items: viewInv.items,
+          }}
+          onClose={() => setViewInv(null)}
+        />
       )}
     </div>
   );

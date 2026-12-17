@@ -1,13 +1,15 @@
 "use client";
 import { useEffect, useState } from "react";
-import { CheckCircle2, Plus, Printer, Send, Trash2 } from "lucide-react";
+import { CheckCircle2, Eye, Plus, Printer, Send, Trash2 } from "lucide-react";
 import { apiFetch, formatINR } from "@/lib/api";
 import SearchableInput from "@/components/SearchableInput";
 import { useUiDialog } from "@/components/UiDialogProvider";
+import TallyDocumentModal from "@/components/TallyDocumentModal";
 
 export default function ProformaInvoicesTab({ boms = [] }) {
   const { showAlert, showConfirm } = useUiDialog();
   const [pis, setPis] = useState([]);
+  const [viewPi, setViewPi] = useState(null);
   const [customers, setCustomers] = useState([]);
   const [piNumber, setPiNumber] = useState("");
   const [piDate, setPiDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -303,9 +305,14 @@ export default function ProformaInvoicesTab({ boms = [] }) {
                     )}
                   </td>
                   <td className="px-3 py-2.5 text-right no-print">
-                    <button onClick={() => handleDelete(pi.id)} className="text-muted hover:text-accent">
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    <div className="inline-flex items-center gap-2">
+                      <button onClick={() => setViewPi(pi)} title="View Tally Format" className="text-muted hover:text-foreground">
+                        <Eye className="h-4 w-4" />
+                      </button>
+                      <button onClick={() => handleDelete(pi.id)} className="text-muted hover:text-accent">
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -318,6 +325,38 @@ export default function ProformaInvoicesTab({ boms = [] }) {
           </table>
         </div>
       </div>
+
+      {viewPi && (
+        <TallyDocumentModal
+          doc={{
+            docTitle: "PROFORMA INVOICE",
+            voucher_type: "Proforma Invoice",
+            numberLabel: "PI No.",
+            number: viewPi.pi_number,
+            date: viewPi.pi_date,
+            status: viewPi.status,
+            tally_synced: viewPi.tally_synced,
+            partyLabel: "Buyer (Customer)",
+            party_name: viewPi.customer_name,
+            party_gst: viewPi.customer_gst,
+            party_address: viewPi.customer_address,
+            party_phone: viewPi.customer_phone,
+            subtotal: viewPi.subtotal,
+            gst_amount: viewPi.gst_amount,
+            gst_percent: viewPi.gst_percent,
+            packing_charges: viewPi.packing_charges,
+            freight_charges: viewPi.freight_charges,
+            installation_charges: viewPi.installation_charges,
+            round_off: viewPi.round_off,
+            advance_amount: viewPi.advance_amount,
+            balance_due: viewPi.balance_due,
+            grand_total: viewPi.grand_total,
+            notes: viewPi.notes,
+            items: viewPi.items,
+          }}
+          onClose={() => setViewPi(null)}
+        />
+      )}
     </div>
   );
 }
