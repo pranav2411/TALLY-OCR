@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from app.config import settings
 from app.database import Base, engine
-from app.routers import boms, invoices, proforma, purchase_orders, reports, sales_invoices, sales_orders, stock, tally, vendors
+from app.routers import boms, invoices, payments, proforma, purchase_orders, reports, sales_invoices, sales_orders, stock, tally, vendors
 
 Base.metadata.create_all(bind=engine)
 
@@ -102,6 +102,7 @@ app.include_router(vendors.router)
 app.include_router(sales_orders.router)
 app.include_router(sales_invoices.router)
 app.include_router(reports.router)
+app.include_router(payments.router)
 
 
 @app.get("/api/health")

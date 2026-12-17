@@ -61,6 +61,7 @@ DEFAULT_ENABLED_TABS = {
     "bom": True,
     "ocr": True,
     "vendors": True,
+    "payments": True,
     "reports": True,
 }
 

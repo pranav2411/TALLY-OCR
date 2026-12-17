@@ -1727,3 +1727,169 @@ def fetch_tally_vouchers(
             }
         )
     return results
+
+
+def fetch_tally_outstanding(kind: str = "all") -> dict:
+    """
+    Fetches Sundry Debtors (Receivable) and Sundry Creditors (Payable) balances from Tally.
+    """
+    _, company_name, _, _ = get_runtime_tally_config()
+    receivables = []
+    payables = []
+
+    if kind in ("all", "receivable"):
+        debtors = _fetch_tally_parties("Sundry Debtors")
+        for d in debtors:
+            # Fetch closing balance via LedgerList or individual collection
+            pass
+
+    # Use Ledger collection with ClosingBalance for Sundry Debtors & Creditors
+    xml_req = f"""<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Collection</TYPE>
+    <ID>OutstandingLedgers</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      <STATICVARIABLES>
+        <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+        <SVCURRENTCOMPANY>{xml_escape(company_name)}</SVCURRENTCOMPANY>
+      </STATICVARIABLES>
+      <TDL>
+        <TDLMESSAGE>
+          <COLLECTION NAME="OutstandingLedgers" ISINITIALIZE="Yes">
+            <TYPE>Ledger</TYPE>
+            <FETCH>Name, Parent, ClosingBalance, PartyGSTIN, LedgerMobile</FETCH>
+          </COLLECTION>
+        </TDLMESSAGE>
+      </TDL>
+    </DESC>
+  </BODY>
+</ENVELOPE>"""
+    raw_xml = send_tally_request(xml_req, timeout=25)
+    blocks = re.findall(r'<LEDGER NAME="([^"]+)"[^>]*>(.*?)</LEDGER>', raw_xml, re.DOTALL)
+    for name, content in blocks:
+        parent_m = re.search(r"<PARENT[^>]*>([^<]+)</PARENT>", content)
+        bal_m = re.search(r"<CLOSINGBALANCE[^>]*>([^<]+)</CLOSINGBALANCE>", content)
+        gst_m = re.search(r"<PARTYGSTIN[^>]*>([^<]+)</PARTYGSTIN>", content)
+        phone_m = re.search(r"<LEDGERMOBILE[^>]*>([^<]+)</LEDGERMOBILE>", content)
+        parent = clean_xml_text(parent_m.group(1)) if parent_m else ""
+        parent_low = parent.lower()
+        try:
+            bal = float(bal_m.group(1).strip().replace(",", "")) if bal_m else 0.0
+        except ValueError:
+            bal = 0.0
+        if abs(bal) < 0.01:
+            continue
+        entry = {
+            "party_name": clean_xml_text(name),
+            "parent": parent,
+            "amount": round(abs(bal), 2),
+            "gstin": clean_xml_text(gst_m.group(1)) if gst_m else "",
+            "phone": clean_xml_text(phone_m.group(1)) if phone_m else "",
+        }
+        if "debtor" in parent_low:
+            receivables.append(entry)
+        elif "creditor" in parent_low:
+            payables.append(entry)
+
+    receivables.sort(key=lambda x: x["amount"], reverse=True)
+    payables.sort(key=lambda x: x["amount"], reverse=True)
+    return {
+        "receivables": receivables,
+        "payables": payables,
+        "total_receivable": round(sum(r["amount"] for r in receivables), 2),
+        "total_payable": round(sum(p["amount"] for p in payables), 2),
+    }
+
+
+def push_payment_receipt_to_tally(payload: dict) -> dict:
+    """
+    Posts a Payment or Receipt voucher to Tally Prime.
+    """
+    _, company_name, _, _ = get_runtime_tally_config()
+    vch_type = "Receipt" if str(payload.get("voucher_type") or "").upper() == "RECEIPT" else "Payment"
+    vch_no = str(payload.get("voucher_number") or "").strip()
+    party_name = str(payload.get("party_name") or "").strip()
+    bank_ledger = str(payload.get("bank_ledger") or "Cash").strip()
+    amount = float(payload.get("amount") or 0.0)
+    if not vch_no or not party_name or amount <= 0:
+        return {"success": False, "message": "Voucher number, party name, and positive amount are required."}
+
+    raw_date = str(payload.get("voucher_date") or "").strip()
+    try:
+        tally_date = datetime.strptime(raw_date[:10], "%Y-%m-%d").strftime("%Y%m%d") if raw_date else datetime.now().strftime("%Y%m%d")
+    except Exception:
+        tally_date = datetime.now().strftime("%Y%m%d")
+
+    party_group = "Sundry Debtors" if vch_type == "Receipt" else "Sundry Creditors"
+    bank_group = "Cash-in-Hand" if "cash" in bank_ledger.lower() else "Bank Accounts"
+    try:
+        create_tally_ledger(party_name, parent_group=party_group)
+        create_tally_ledger(bank_ledger, parent_group=bank_group)
+    except Exception as e:
+        logger.warning(f"Ledger ensure warning: {e}")
+
+    # In Tally XML:
+    # Payment: Party Dr (ISDEEMEDPOSITIVE=Yes, -amount), Bank/Cash Cr (ISDEEMEDPOSITIVE=No, +amount)
+    # Receipt: Bank/Cash Dr (ISDEEMEDPOSITIVE=Yes, -amount), Party Cr (ISDEEMEDPOSITIVE=No, +amount)
+    if vch_type == "Payment":
+        party_pos, party_amt = "Yes", f"-{amount:g}"
+        bank_pos, bank_amt = "No", f"{amount:g}"
+    else:
+        party_pos, party_amt = "No", f"{amount:g}"
+        bank_pos, bank_amt = "Yes", f"-{amount:g}"
+
+    ref = str(payload.get("reference_no") or vch_no).strip()
+    narr = str(payload.get("narration") or f"{vch_type} {vch_no} ({payload.get('payment_mode') or 'Bank'}) Ref: {ref}").strip()
+    remote_id = f"AKFD-{vch_type.upper()}-{vch_no}-{uuid.uuid4().hex[:8]}"
+
+    envelope = f"""<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Import</TALLYREQUEST>
+    <TYPE>Data</TYPE>
+    <ID>Vouchers</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      <STATICVARIABLES>
+        <SVCURRENTCOMPANY>{xml_escape(company_name)}</SVCURRENTCOMPANY>
+      </STATICVARIABLES>
+    </DESC>
+    <DATA>
+      <TALLYMESSAGE xmlns:UDF="TallyUDF">
+        <VOUCHER REMOTEID="{remote_id}" VCHTYPE="{vch_type}" ACTION="Create">
+          <DATE>{tally_date}</DATE>
+          <VOUCHERTYPENAME>{vch_type}</VOUCHERTYPENAME>
+          <VOUCHERNUMBER>{xml_escape(vch_no)}</VOUCHERNUMBER>
+          <REFERENCE>{xml_escape(ref)}</REFERENCE>
+          <PARTYLEDGERNAME>{xml_escape(party_name)}</PARTYLEDGERNAME>
+          <NARRATION>{xml_escape(narr)}</NARRATION>
+          <ALLLEDGERENTRIES.LIST>
+            <LEDGERNAME>{xml_escape(party_name)}</LEDGERNAME>
+            <ISDEEMEDPOSITIVE>{party_pos}</ISDEEMEDPOSITIVE>
+            <AMOUNT>{party_amt}</AMOUNT>
+          </ALLLEDGERENTRIES.LIST>
+          <ALLLEDGERENTRIES.LIST>
+            <LEDGERNAME>{xml_escape(bank_ledger)}</LEDGERNAME>
+            <ISDEEMEDPOSITIVE>{bank_pos}</ISDEEMEDPOSITIVE>
+            <AMOUNT>{bank_amt}</AMOUNT>
+          </ALLLEDGERENTRIES.LIST>
+        </VOUCHER>
+      </TALLYMESSAGE>
+    </DATA>
+  </BODY>
+</ENVELOPE>"""
+
+    try:
+        res = send_tally_request(envelope, timeout=20)
+        if ("<CREATED>1</CREATED>" in res or "<ALTERED>1</ALTERED>" in res) and "<ERRORS>0</ERRORS>" in res:
+            return {"success": True, "message": f"{vch_type} #{vch_no} pushed to Tally.", "tally_voucher_number": vch_no}
+        err_m = re.search(r"<LINEERROR>(.*?)</LINEERROR>", res, re.DOTALL)
+        err_msg = err_m.group(1).strip() if err_m else f"Tally did not confirm {vch_type} creation."
+        return {"success": False, "message": f"Tally Prime: {err_msg}"}
+    except Exception as e:
+        return {"success": False, "message": f"Tally connection error: {e}"}

@@ -14,6 +14,7 @@ import {
   ScanLine,
   Settings,
   ShoppingCart,
+  Wallet,
 } from "lucide-react";
 import { apiFetch, formatINR } from "@/lib/api";
 import { useUiDialog } from "@/components/UiDialogProvider";
@@ -27,6 +28,7 @@ import StockTab from "@/components/StockTab";
 import BomCostingTab from "@/components/BomCostingTab";
 import OcrInvoicesTab from "@/components/OcrInvoicesTab";
 import VendorsTab from "@/components/VendorsTab";
+import PaymentsTab from "@/components/PaymentsTab";
 import ReportsTab from "@/components/ReportsTab";
 
 const NAV_ITEMS = [
@@ -40,6 +42,7 @@ const NAV_ITEMS = [
   { id: "bom", label: "BOM & Costing", icon: Calculator },
   { id: "ocr", label: "OCR Invoice -> Tally", icon: ScanLine },
   { id: "vendors", label: "Vendors", icon: Building2 },
+  { id: "payments", label: "Payments & Dues", icon: Wallet },
   { id: "reports", label: "Reports", icon: BarChart3 },
 ];
 
@@ -355,6 +358,11 @@ export default function HomePage() {
         {(overviewReady || activeTab === "vendors") && enabledTabs.vendors !== false && (
           <div className={activeTab === "vendors" ? "" : "hidden"}>
             <VendorsTab onVendorsChanged={refreshAll} />
+          </div>
+        )}
+        {(overviewReady || activeTab === "payments") && enabledTabs.payments !== false && (
+          <div className={activeTab === "payments" ? "" : "hidden"}>
+            <PaymentsTab />
           </div>
         )}
         {(overviewReady || activeTab === "reports") && enabledTabs.reports !== false && (

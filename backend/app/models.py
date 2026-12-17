@@ -348,3 +348,23 @@ class SalesInvoiceItem(Base):
     amount = Column(Float, nullable=False, default=0.0)
 
     invoice = relationship("SalesInvoice", back_populates="items")
+
+
+class PaymentReceipt(Base):
+    __tablename__ = "payment_receipts"
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    voucher_number = Column(String(100), unique=True, nullable=False, index=True)
+    voucher_date = Column(String(20), nullable=False)
+    voucher_type = Column(String(30), nullable=False, default="PAYMENT")  # PAYMENT | RECEIPT
+    party_name = Column(String(255), nullable=False)
+    party_type = Column(String(30), nullable=False, default="Vendor")  # Vendor | Customer
+    payment_mode = Column(String(50), nullable=False, default="Bank")  # Cash, Bank, UPI, NEFT, Cheque
+    bank_ledger = Column(String(255), nullable=False, default="Cash")
+    amount = Column(Float, nullable=False, default=0.0)
+    reference_no = Column(String(100), nullable=True, default="")
+    narration = Column(Text, nullable=True, default="")
+    tally_synced = Column(Boolean, nullable=False, default=False)
+    tally_voucher_number = Column(String(100), nullable=True)
+    tally_error = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)

@@ -1,7 +1,7 @@
 from datetime import datetime
 from io import BytesIO
 from typing import Optional
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
@@ -251,3 +251,209 @@ def download_report_pdf(
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+@router.get("/excel")
+def download_report_excel(
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    from openpyxl import Workbook
+
+    today = datetime.now().strftime("%Y-%m-%d")
+    f_date = from_date or f"{today[:7]}-01"
+    t_date = to_date or today
+    data = _build_report_data(db, f_date, t_date)
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Summary"
+    ws.append(["Tally Live ERP — Overall Report"])
+    ws.append(["Company", data["company"], "Period", f"{f_date} to {t_date}", "Source", data["source"]])
+    ws.append([])
+    ws.append(["Metric", "Count", "Taxable (INR)", "GST (INR)", "Grand Total (INR)"])
+    ws.append(["Total Purchases", data["purchase"]["count"], data["purchase"]["subtotal"], data["purchase"]["gst_total"], data["purchase"]["grand_total"]])
+    ws.append(["Total Sales", data["sales"]["count"], data["sales"]["subtotal"], data["sales"]["gst_total"], data["sales"]["grand_total"]])
+    ws.append(["Purchase Orders", data["purchase_orders"]["count"], 0, 0, data["purchase_orders"]["grand_total"]])
+    ws.append(["Sales Orders", data["sales_orders"]["count"], 0, 0, data["sales_orders"]["grand_total"]])
+    ws.append(["Net GST (Output - Input)", "", "", data["gst_summary"]["net_gst_payable"], data["gst_summary"]["net_gst_payable"]])
+
+    for sheet_name, vlist in [("Sales Vouchers", data["sales"]["vouchers"]), ("Purchase Vouchers", data["purchase"]["vouchers"])]:
+        s_ws = wb.create_sheet(sheet_name)
+        s_ws.append(["Date", "Voucher #", "Party Name", "Taxable", "CGST", "SGST", "IGST", "Total GST", "Grand Total"])
+        for v in vlist:
+            s_ws.append([
+                v.get("date") or "",
+                v.get("voucher_number") or "",
+                v.get("party_name") or "",
+                float(v.get("subtotal") or 0),
+                float(v.get("cgst_amount") or 0),
+                float(v.get("sgst_amount") or 0),
+                float(v.get("igst_amount") or 0),
+                float(v.get("gst_amount") or 0),
+                float(v.get("grand_total") or 0),
+            ])
+
+    out = BytesIO()
+    wb.save(out)
+    filename = f"Report_{f_date}_to_{t_date}.xlsx"
+    return Response(
+        content=out.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/gstr1")
+def download_gstr1_json(
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    import json
+
+    today = datetime.now().strftime("%Y-%m-%d")
+    f_date = from_date or f"{today[:7]}-01"
+    t_date = to_date or today
+    data = _build_report_data(db, f_date, t_date)
+
+    b2b_invoices = []
+    for v in data["sales"]["vouchers"]:
+        b2b_invoices.append(
+            {
+                "inum": v.get("voucher_number") or "",
+                "idt": v.get("date") or "",
+                "party_name": v.get("party_name") or "",
+                "txval": float(v.get("subtotal") or 0),
+                "camt": float(v.get("cgst_amount") or 0),
+                "samt": float(v.get("sgst_amount") or 0),
+                "iamt": float(v.get("igst_amount") or 0),
+                "val": float(v.get("grand_total") or 0),
+            }
+        )
+    payload = {
+        "fp": f_date[:7].replace("-", ""),
+        "from_date": f_date,
+        "to_date": t_date,
+        "company": data["company"],
+        "b2b": b2b_invoices,
+    }
+    filename = f"GSTR1_{f_date}_to_{t_date}.json"
+    return Response(
+        content=json.dumps(payload, indent=2),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post("/gstr2b-reconcile")
+async def reconcile_gstr2b(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    import json
+    from openpyxl import load_workbook
+
+    content = await file.read()
+    fname = (file.filename or "").lower()
+    portal_rows = []
+
+    if fname.endswith(".json"):
+        raw = json.loads(content.decode("utf-8", errors="ignore"))
+        b2b = raw.get("data", {}).get("docdata", {}).get("b2b", []) if isinstance(raw, dict) else []
+        if not b2b and isinstance(raw, dict):
+            b2b = raw.get("b2b", [])
+        for sup in b2b:
+            ctin = sup.get("ctin", "")
+            sname = sup.get("trdnm", "") or ctin
+            for inv in sup.get("inv", []):
+                portal_rows.append(
+                    {
+                        "invoice_number": str(inv.get("inum") or "").strip(),
+                        "gstin": ctin,
+                        "vendor_name": sname,
+                        "date": str(inv.get("dt") or ""),
+                        "amount": float(inv.get("val") or 0),
+                    }
+                )
+    elif fname.endswith(".xlsx"):
+        wb = load_workbook(BytesIO(content), data_only=True)
+        ws = wb.active
+        headers = [str(c.value or "").strip().lower() for c in next(ws.iter_rows(min_row=1, max_row=1))]
+        def _col(keywords):
+            for idx, h in enumerate(headers):
+                if any(k in h for k in keywords):
+                    return idx
+            return None
+        inv_col = _col(["invoice no", "invoice number", "inum", "bill no"])
+        gst_col = _col(["gstin", "ctin"])
+        name_col = _col(["trade", "legal", "vendor", "supplier", "party"])
+        amt_col = _col(["invoice value", "total", "val", "amount"])
+        for row in ws.iter_rows(min_row=2, values_only=True):
+            inv_no = str(row[inv_col] or "").strip() if inv_col is not None else ""
+            if not inv_no:
+                continue
+            try:
+                amt = float(str(row[amt_col] or 0).replace(",", "")) if amt_col is not None else 0.0
+            except ValueError:
+                amt = 0.0
+            portal_rows.append(
+                {
+                    "invoice_number": inv_no,
+                    "gstin": str(row[gst_col] or "").strip() if gst_col is not None else "",
+                    "vendor_name": str(row[name_col] or "").strip() if name_col is not None else "",
+                    "date": "",
+                    "amount": round(amt, 2),
+                }
+            )
+    else:
+        raise HTTPException(status_code=400, detail="Upload a GSTR-2B .xlsx or .json file.")
+
+    books = db.query(ScannedInvoice).all()
+    book_by_inv = {b.invoice_number.strip().lower(): b for b in books if b.invoice_number}
+
+    matched = []
+    amount_mismatch = []
+    missing_in_books = []
+    seen_book_keys = set()
+
+    for pr in portal_rows:
+        key = pr["invoice_number"].lower()
+        b = book_by_inv.get(key)
+        if not b:
+            missing_in_books.append(pr)
+        else:
+            seen_book_keys.add(key)
+            diff = round(abs(float(b.total_amount or 0) - float(pr["amount"] or 0)), 2)
+            item = {
+                "invoice_number": pr["invoice_number"],
+                "vendor_name": b.vendor_name or pr["vendor_name"],
+                "portal_amount": pr["amount"],
+                "books_amount": float(b.total_amount or 0),
+                "difference": diff,
+            }
+            if diff <= 2.0:
+                matched.append(item)
+            else:
+                amount_mismatch.append(item)
+
+    missing_in_gstr2b = [
+        {
+            "invoice_number": b.invoice_number,
+            "vendor_name": b.vendor_name,
+            "books_amount": float(b.total_amount or 0),
+            "date": b.invoice_date,
+        }
+        for k, b in book_by_inv.items()
+        if k not in seen_book_keys
+    ]
+
+    return {
+        "portal_count": len(portal_rows),
+        "books_count": len(books),
+        "matched": matched,
+        "amount_mismatch": amount_mismatch,
+        "missing_in_books": missing_in_books,
+        "missing_in_gstr2b": missing_in_gstr2b,
+    }

@@ -30,6 +30,7 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
     bom: true,
     ocr: true,
     vendors: true,
+    payments: true,
     reports: true,
   });
   const [testing, setTesting] = useState(false);
@@ -251,6 +252,7 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
                 { key: "bom", label: "BOM & Costing" },
                 { key: "ocr", label: "OCR Invoice" },
                 { key: "vendors", label: "Vendors" },
+                { key: "payments", label: "Payments & Dues" },
                 { key: "reports", label: "Reports" },
               ].map((t) => (
                 <label key={t.key} className="inline-flex items-center gap-2 font-mono text-[11px] text-foreground cursor-pointer">
