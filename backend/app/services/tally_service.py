@@ -727,7 +727,7 @@ def fetch_tally_purchase_orders(limit: int = 500, force_refresh: bool = False) -
         party_m = re.search(r"<PARTYLEDGERNAME[^>]*>([^<]+)</PARTYLEDGERNAME>", v)
         narr_m = re.search(r"<NARRATION[^>]*>([^<]+)</NARRATION>", v)
 
-        inv_blocks = re.findall(r"<ALLINVENTORYENTRIES\.LIST>(.*?)</ALLINVENTORYENTRIES\.LIST>", v, re.DOTALL)
+        inv_blocks = re.findall(r"<(?:ALL)?INVENTORYENTRIES\.LIST>(.*?)</(?:ALL)?INVENTORYENTRIES\.LIST>", v, re.DOTALL)
         items = []
         total_amt = 0.0
         for ib in inv_blocks:
@@ -1605,13 +1605,21 @@ def fetch_tally_vouchers(
     Generic Tally voucher exporter for Purchase, Sales, Purchase Order, Sales Order, etc.
     """
     _, company_name, _, _ = get_runtime_tally_config()
-    sv_from = _iso_to_tally_date(from_date)
-    sv_to = _iso_to_tally_date(to_date)
-    date_vars = ""
-    if sv_from:
-        date_vars += f"\n        <SVFROMDATE>{sv_from}</SVFROMDATE>"
-    if sv_to:
-        date_vars += f"\n        <SVTODATE>{sv_to}</SVTODATE>"
+    sv_from = _iso_to_tally_date(from_date) or "20200401"
+    sv_to = _iso_to_tally_date(to_date) or "20300331"
+    date_vars = f"\n        <SVFROMDATE>{sv_from}</SVFROMDATE>\n        <SVTODATE>{sv_to}</SVTODATE>"
+
+    vt_low = voucher_type_contains.strip().lower()
+    if vt_low == "sales":
+        filter_formula = "$$IsSales:$VoucherTypeName"
+    elif vt_low == "purchase":
+        filter_formula = "$$IsPurchase:$VoucherTypeName"
+    elif vt_low == "sales order":
+        filter_formula = "$$IsSalesOrder:$VoucherTypeName"
+    elif vt_low == "purchase order":
+        filter_formula = "$$IsPurcOrder:$VoucherTypeName"
+    else:
+        filter_formula = f'$VoucherTypeName Contains "{xml_escape(voucher_type_contains)}"'
 
     xml_req = f"""<ENVELOPE>
   <HEADER>
@@ -1633,7 +1641,7 @@ def fetch_tally_vouchers(
             <FILTERS>VchFilter</FILTERS>
             <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Reference, Narration, AllInventoryEntries.*, AllLedgerEntries.*</FETCH>
           </COLLECTION>
-          <SYSTEM TYPE="Formulae" NAME="VchFilter">$VoucherTypeName Contains "{xml_escape(voucher_type_contains)}"</SYSTEM>
+          <SYSTEM TYPE="Formulae" NAME="VchFilter">{filter_formula}</SYSTEM>
         </TDLMESSAGE>
       </TDL>
     </DESC>
@@ -1641,7 +1649,7 @@ def fetch_tally_vouchers(
 </ENVELOPE>"""
 
     raw_xml = send_tally_request(xml_req, timeout=30)
-    vouchers = re.findall(r"<VOUCHER\s[^>]*>(.*?)</VOUCHER>", raw_xml, re.DOTALL)
+    vouchers = re.findall(r"<VOUCHER\b[^>]*>(.*?)</VOUCHER>", raw_xml, re.DOTALL)
     results: List[dict] = []
     for v in vouchers[:limit]:
         v_num_m = re.search(r"<VOUCHERNUMBER[^>]*>([^<]+)</VOUCHERNUMBER>", v)
@@ -1657,7 +1665,7 @@ def fetch_tally_vouchers(
         if to_date and v_date_iso and v_date_iso > to_date:
             continue
 
-        inv_blocks = re.findall(r"<ALLINVENTORYENTRIES\.LIST>(.*?)</ALLINVENTORYENTRIES\.LIST>", v, re.DOTALL)
+        inv_blocks = re.findall(r"<(?:ALL)?INVENTORYENTRIES\.LIST>(.*?)</(?:ALL)?INVENTORYENTRIES\.LIST>", v, re.DOTALL)
         items = []
         inv_subtotal = 0.0
         for ib in inv_blocks:
