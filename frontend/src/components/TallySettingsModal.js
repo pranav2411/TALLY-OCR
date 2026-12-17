@@ -20,6 +20,18 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
   const [roundOffLedger, setRoundOffLedger] = useState("Round Off");
   const [geminiKey, setGeminiKey] = useState("");
   const [hasGeminiKey, setHasGeminiKey] = useState(false);
+  const [enabledTabs, setEnabledTabs] = useState({
+    po: true,
+    purchase_invoices: true,
+    so: true,
+    si: true,
+    pi: true,
+    stock: true,
+    bom: true,
+    ocr: true,
+    vendors: true,
+    reports: true,
+  });
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testResult, setTestResult] = useState(null);
@@ -40,6 +52,7 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
         setPackingLedger(d.packing_ledger || "Packing Charges");
         setOtherLedger(d.other_ledger || "Other Charges");
         setRoundOffLedger(d.round_off_ledger || "Round Off");
+        if (d.enabled_tabs) setEnabledTabs((prev) => ({ ...prev, ...d.enabled_tabs }));
         setHasGeminiKey(Boolean(d.has_gemini_key));
         setTestResult(null);
       })
@@ -87,6 +100,7 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
           other_ledger: otherLedger,
           round_off_ledger: roundOffLedger,
           gemini_api_key: geminiKey.trim() || undefined,
+          enabled_tabs: enabledTabs,
         }),
       });
       onSaved?.();
@@ -220,6 +234,38 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
               placeholder={hasGeminiKey ? "Leave blank to keep existing key" : "AIza... (optional)"}
               className="mt-1.5 w-full border border-border bg-background px-3 py-2 font-mono text-xs text-foreground focus:border-foreground focus:outline-none"
             />
+          </div>
+
+          <div className="border border-border bg-background p-3 space-y-2">
+            <div className="font-mono text-[10px] uppercase tracking-wider text-accent">
+              Visible Modules / Tabs (Turn Off to Hide)
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {[
+                { key: "po", label: "Purchase Orders" },
+                { key: "purchase_invoices", label: "Purchase Invoices" },
+                { key: "so", label: "Sales Orders" },
+                { key: "si", label: "Sales Invoices" },
+                { key: "pi", label: "Proforma Invoices" },
+                { key: "stock", label: "Stock" },
+                { key: "bom", label: "BOM & Costing" },
+                { key: "ocr", label: "OCR Invoice" },
+                { key: "vendors", label: "Vendors" },
+                { key: "reports", label: "Reports" },
+              ].map((t) => (
+                <label key={t.key} className="inline-flex items-center gap-2 font-mono text-[11px] text-foreground cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={enabledTabs[t.key] !== false}
+                    onChange={(e) =>
+                      setEnabledTabs((prev) => ({ ...prev, [t.key]: e.target.checked }))
+                    }
+                    className="h-3.5 w-3.5 accent-foreground"
+                  />
+                  <span>{t.label}</span>
+                </label>
+              ))}
+            </div>
           </div>
 
           {testResult && (

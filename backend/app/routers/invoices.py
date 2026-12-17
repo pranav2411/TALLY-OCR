@@ -12,7 +12,7 @@ from app.database import get_db
 from app.models import PurchaseOrder, ScannedInvoice, StockMovement, Vendor
 from app.services.costing_service import update_stock_weighted_avg
 from app.services.invoice_ocr import auto_crop_document_image, scan_invoice_file, transform_document_image
-from app.services.tally_service import push_purchase_voucher_to_tally
+from app.services.tally_service import fetch_tally_vouchers, push_purchase_voucher_to_tally
 
 router = APIRouter(prefix="/api/invoices", tags=["invoices-ocr"])
 
@@ -432,3 +432,67 @@ def delete_invoice(invoice_id: str, db: Session = Depends(get_db)):
     db.delete(inv)
     db.commit()
     return {"deleted": True}
+
+
+@router.post("/sync-from-tally")
+def sync_purchase_invoices_from_tally(db: Session = Depends(get_db)):
+    try:
+        rows = fetch_tally_vouchers("Purchase", limit=500)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Tally offline or unreachable: {e}")
+
+    created = 0
+    updated = 0
+    for r in rows:
+        vtype = (r.get("voucher_type") or "").lower()
+        if "order" in vtype:
+            continue
+        num = (r.get("voucher_number") or r.get("reference") or "").strip()
+        if not num:
+            continue
+        existing = db.query(ScannedInvoice).filter(ScannedInvoice.invoice_number == num).first()
+        if existing:
+            existing.tally_synced = True
+            existing.tally_error = None
+            existing.status = "SYNCED_TO_TALLY"
+            updated += 1
+            continue
+
+        items_list = [
+            {
+                "item_name": it.get("item_name") or "Item",
+                "quantity": float(it.get("quantity") or 1.0),
+                "unit": it.get("unit") or "pcs",
+                "rate": float(it.get("rate") or 0.0),
+                "total": float(it.get("amount") or 0.0),
+            }
+            for it in (r.get("items") or [])
+        ]
+        inv = ScannedInvoice(
+            invoice_number=num,
+            invoice_date=r.get("date") or datetime.now().strftime("%Y-%m-%d"),
+            vendor_name=r.get("party_name") or "Unknown Vendor",
+            vendor_gst="",
+            po_number=r.get("reference") or "",
+            stock_group="STORE",
+            subtotal=float(r.get("subtotal") or 0.0),
+            cgst_amount=float(r.get("cgst_amount") or 0.0),
+            sgst_amount=float(r.get("sgst_amount") or 0.0),
+            igst_amount=float(r.get("igst_amount") or 0.0),
+            gst_amount=float(r.get("gst_amount") or 0.0),
+            total_amount=float(r.get("grand_total") or 0.0),
+            items_json=json.dumps(items_list),
+            status="SYNCED_TO_TALLY",
+            tally_synced=True,
+        )
+        db.add(inv)
+        created += 1
+
+    db.commit()
+    return {
+        "success": True,
+        "total_fetched": created + updated,
+        "created": created,
+        "updated": updated,
+        "message": f"Synced {created + updated} Purchase Invoices from Tally ({created} new, {updated} existing).",
+    }

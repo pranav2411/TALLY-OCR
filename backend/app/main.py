@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from app.config import settings
 from app.database import Base, engine
-from app.routers import boms, invoices, proforma, purchase_orders, sales_invoices, sales_orders, stock, tally, vendors
+from app.routers import boms, invoices, proforma, purchase_orders, reports, sales_invoices, sales_orders, stock, tally, vendors
 
 Base.metadata.create_all(bind=engine)
 
@@ -27,6 +27,7 @@ def _ensure_sqlite_columns():
             ("packing_ledger", "VARCHAR(255) NOT NULL DEFAULT 'Packing Charges'"),
             ("other_ledger", "VARCHAR(255) NOT NULL DEFAULT 'Other Charges'"),
             ("round_off_ledger", "VARCHAR(255) NOT NULL DEFAULT 'Round Off'"),
+            ("enabled_tabs", "TEXT DEFAULT ''"),
         ],
         "purchase_orders": [
             ("voucher_type", "VARCHAR(100) NOT NULL DEFAULT 'Purchase Order (PART)'"),
@@ -100,6 +101,7 @@ app.include_router(invoices.router)
 app.include_router(vendors.router)
 app.include_router(sales_orders.router)
 app.include_router(sales_invoices.router)
+app.include_router(reports.router)
 
 
 @app.get("/api/health")

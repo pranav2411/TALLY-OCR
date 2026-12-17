@@ -1,10 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
 import {
+  BarChart3,
   Boxes,
   Building2,
   Calculator,
   ClipboardList,
+  FileCheck2,
   FileText,
   LayoutDashboard,
   Receipt,
@@ -17,6 +19,7 @@ import { apiFetch, formatINR } from "@/lib/api";
 import { useUiDialog } from "@/components/UiDialogProvider";
 import TallySettingsModal from "@/components/TallySettingsModal";
 import PurchaseOrdersTab from "@/components/PurchaseOrdersTab";
+import PurchaseInvoicesTab from "@/components/PurchaseInvoicesTab";
 import SalesOrdersTab from "@/components/SalesOrdersTab";
 import SalesInvoicesTab from "@/components/SalesInvoicesTab";
 import ProformaInvoicesTab from "@/components/ProformaInvoicesTab";
@@ -24,10 +27,12 @@ import StockTab from "@/components/StockTab";
 import BomCostingTab from "@/components/BomCostingTab";
 import OcrInvoicesTab from "@/components/OcrInvoicesTab";
 import VendorsTab from "@/components/VendorsTab";
+import ReportsTab from "@/components/ReportsTab";
 
 const NAV_ITEMS = [
   { id: "dashboard", label: "Overview", icon: LayoutDashboard },
   { id: "po", label: "Purchase Orders", icon: ShoppingCart },
+  { id: "purchase_invoices", label: "Purchase Invoices", icon: FileCheck2 },
   { id: "so", label: "Sales Orders", icon: ClipboardList },
   { id: "si", label: "Sales Invoices", icon: Receipt },
   { id: "pi", label: "Proforma Invoices", icon: FileText },
@@ -35,6 +40,7 @@ const NAV_ITEMS = [
   { id: "bom", label: "BOM & Costing", icon: Calculator },
   { id: "ocr", label: "OCR Invoice -> Tally", icon: ScanLine },
   { id: "vendors", label: "Vendors", icon: Building2 },
+  { id: "reports", label: "Reports", icon: BarChart3 },
 ];
 
 export default function HomePage() {
@@ -58,11 +64,13 @@ export default function HomePage() {
   const [syncingAll, setSyncingAll] = useState(false);
   const [overviewReady, setOverviewReady] = useState(false);
   const [reorderItem, setReorderItem] = useState(null);
+  const [enabledTabs, setEnabledTabs] = useState({});
 
   async function refreshAll() {
     try {
-      const [st, stockRes, bomRes, poRes, tallyPoRes, piRes, invRes] = await Promise.all([
+      const [st, cfgRes, stockRes, bomRes, poRes, tallyPoRes, piRes, invRes] = await Promise.all([
         apiFetch("/api/tally/status").catch((e) => ({ connected: false, url: "http://127.0.0.1:9000", status: e.message })),
+        apiFetch("/api/tally/settings").catch(() => ({})),
         apiFetch("/api/stock").catch(() => ({ items: [], total_stock_value: 0 })),
         apiFetch("/api/boms").catch(() => ({ boms: [] })),
         apiFetch("/api/purchase-orders").catch(() => ({ purchase_orders: [] })),
@@ -71,6 +79,12 @@ export default function HomePage() {
         apiFetch("/api/invoices").catch(() => ({ invoices: [] })),
       ]);
       setTallyStatus(st);
+      if (cfgRes?.enabled_tabs) {
+        setEnabledTabs(cfgRes.enabled_tabs);
+        if (activeTab !== "dashboard" && cfgRes.enabled_tabs[activeTab] === false) {
+          setActiveTab("dashboard");
+        }
+      }
       setStockItems(stockRes.items || []);
       setTotalStockValue(stockRes.total_stock_value || 0);
       setBoms(bomRes.boms || []);
@@ -163,7 +177,7 @@ export default function HomePage() {
         }`}
       >
         <nav className="flex-1 space-y-1 overflow-y-auto overflow-x-hidden py-3">
-          {NAV_ITEMS.map((item) => {
+          {NAV_ITEMS.filter((item) => item.id === "dashboard" || enabledTabs[item.id] !== false).map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (
@@ -292,12 +306,17 @@ export default function HomePage() {
           </div>
         </div>
 
-        {(overviewReady || activeTab === "po") && (
+        {(overviewReady || activeTab === "po") && enabledTabs.po !== false && (
           <div className={activeTab === "po" ? "" : "hidden"}>
             <PurchaseOrdersTab stockItems={stockItems} prefillItem={reorderItem} />
           </div>
         )}
-        {(overviewReady || activeTab === "so") && (
+        {(overviewReady || activeTab === "purchase_invoices") && enabledTabs.purchase_invoices !== false && (
+          <div className={activeTab === "purchase_invoices" ? "" : "hidden"}>
+            <PurchaseInvoicesTab onChanged={refreshAll} />
+          </div>
+        )}
+        {(overviewReady || activeTab === "so") && enabledTabs.so !== false && (
           <div className={activeTab === "so" ? "" : "hidden"}>
             <SalesOrdersTab stockItems={stockItems} boms={boms} onChanged={refreshAll} />
           </div>
@@ -333,9 +352,14 @@ export default function HomePage() {
             <OcrInvoicesTab stockItems={stockItems} onChanged={refreshAll} />
           </div>
         )}
-        {(overviewReady || activeTab === "vendors") && (
+        {(overviewReady || activeTab === "vendors") && enabledTabs.vendors !== false && (
           <div className={activeTab === "vendors" ? "" : "hidden"}>
             <VendorsTab onVendorsChanged={refreshAll} />
+          </div>
+        )}
+        {(overviewReady || activeTab === "reports") && enabledTabs.reports !== false && (
+          <div className={activeTab === "reports" ? "" : "hidden"}>
+            <ReportsTab />
           </div>
         )}
       </main>

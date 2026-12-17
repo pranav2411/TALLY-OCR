@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import get_db
 from app.models import PurchaseOrder, PurchaseOrderItem, ScannedInvoice
-from app.services.tally_service import create_tally_purchase_order, fetch_tally_purchase_orders
+from app.services.tally_service import create_tally_purchase_order, fetch_tally_purchase_orders, fetch_tally_vouchers
 
 router = APIRouter(prefix="/api/purchase-orders", tags=["purchase-orders"])
 
@@ -391,3 +391,67 @@ def delete_purchase_order(po_id: str, db: Session = Depends(get_db)):
     db.delete(po)
     db.commit()
     return {"deleted": True}
+
+
+@router.post("/sync-from-tally")
+def sync_pos_from_tally(db: Session = Depends(get_db)):
+    try:
+        rows = fetch_tally_vouchers("Purchase Order", limit=500)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Tally offline or unreachable: {e}")
+
+    created = 0
+    updated = 0
+    for r in rows:
+        num = (r.get("voucher_number") or "").strip()
+        if not num:
+            continue
+        existing = db.query(PurchaseOrder).filter(PurchaseOrder.po_number == num).first()
+        if existing:
+            existing.tally_synced = True
+            existing.tally_voucher_number = num
+            existing.tally_error = None
+            updated += 1
+            continue
+
+        po_items = [
+            PurchaseOrderItem(
+                item_name=it.get("item_name") or "Item",
+                description="",
+                quantity=float(it.get("quantity") or 1.0),
+                received_quantity=0.0,
+                unit=it.get("unit") or "pcs",
+                rate=float(it.get("rate") or 0.0),
+                gst_percent=18.0,
+                amount=float(it.get("amount") or 0.0),
+            )
+            for it in (r.get("items") or [])
+        ]
+        po = PurchaseOrder(
+            po_number=num,
+            po_date=r.get("date") or datetime.now().strftime("%Y-%m-%d"),
+            supplier_name=r.get("party_name") or "Unknown Supplier",
+            voucher_type=r.get("voucher_type") or "Purchase Order",
+            remarks=r.get("narration") or "",
+            subtotal=float(r.get("subtotal") or 0.0),
+            cgst_amount=float(r.get("cgst_amount") or 0.0),
+            sgst_amount=float(r.get("sgst_amount") or 0.0),
+            igst_amount=float(r.get("igst_amount") or 0.0),
+            gst_amount=float(r.get("gst_amount") or 0.0),
+            grand_total=float(r.get("grand_total") or 0.0),
+            status="OPEN",
+            tally_synced=True,
+            tally_voucher_number=num,
+            items=po_items,
+        )
+        db.add(po)
+        created += 1
+
+    db.commit()
+    return {
+        "success": True,
+        "total_fetched": len(rows),
+        "created": created,
+        "updated": updated,
+        "message": f"Synced {len(rows)} Purchase Orders from Tally ({created} new, {updated} existing).",
+    }

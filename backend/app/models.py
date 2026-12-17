@@ -27,6 +27,7 @@ class TallyConfig(Base):
     other_ledger = Column(String(255), nullable=False, default="Other Charges")
     round_off_ledger = Column(String(255), nullable=False, default="Round Off")
     gemini_api_key = Column(String(500), nullable=True, default="")
+    enabled_tabs = Column(Text, nullable=True, default="")
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 

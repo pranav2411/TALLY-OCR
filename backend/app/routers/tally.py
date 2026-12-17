@@ -1,5 +1,6 @@
+import json
 from datetime import datetime
-from typing import Optional
+from typing import Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -37,6 +38,7 @@ class TallySettingsUpdate(BaseModel):
     other_ledger: str = "Other Charges"
     round_off_ledger: str = "Round Off"
     gemini_api_key: Optional[str] = None
+    enabled_tabs: Optional[Dict[str, bool]] = None
 
 
 class TestConnectionRequest(BaseModel):
@@ -49,15 +51,39 @@ def check_status():
     return get_tally_status()
 
 
+DEFAULT_ENABLED_TABS = {
+    "po": True,
+    "purchase_invoices": True,
+    "so": True,
+    "si": True,
+    "pi": True,
+    "stock": True,
+    "bom": True,
+    "ocr": True,
+    "vendors": True,
+    "reports": True,
+}
+
+
 @router.get("/settings")
 def get_settings(db: Session = Depends(get_db)):
     url, company, ledger, gemini_key = get_runtime_tally_config(db=db)
     lmap = get_ledger_mapping_config(db=db)
+    cfg = db.query(TallyConfig).filter(TallyConfig.id == 1).first()
+    enabled_tabs = dict(DEFAULT_ENABLED_TABS)
+    if cfg and cfg.enabled_tabs:
+        try:
+            parsed = json.loads(cfg.enabled_tabs)
+            if isinstance(parsed, dict):
+                enabled_tabs.update({k: bool(v) for k, v in parsed.items()})
+        except Exception:
+            pass
     return {
         "tally_url": url,
         "tally_company": company,
         "purchase_ledger": ledger,
         **lmap,
+        "enabled_tabs": enabled_tabs,
         "has_gemini_key": bool(gemini_key),
         "gemini_api_key_masked": f"...{gemini_key[-6:]}" if len(gemini_key) > 6 else ("Set" if gemini_key else ""),
     }
@@ -83,6 +109,8 @@ def update_settings(payload: TallySettingsUpdate, db: Session = Depends(get_db))
     cfg.round_off_ledger = (payload.round_off_ledger or "Round Off").strip()
     if payload.gemini_api_key is not None and payload.gemini_api_key.strip() != "":
         cfg.gemini_api_key = payload.gemini_api_key.strip()
+    if payload.enabled_tabs is not None:
+        cfg.enabled_tabs = json.dumps({k: bool(v) for k, v in payload.enabled_tabs.items()})
     cfg.updated_at = datetime.utcnow()
     db.commit()
     return {"message": "Tally settings saved", "status": get_tally_status()}

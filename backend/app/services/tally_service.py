@@ -1579,3 +1579,151 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         return {"success": False, "message": f"Tally Prime: {err_msg}"}
     except Exception as e:
         return {"success": False, "message": f"Tally connection error: {e}"}
+
+
+def _tally_date_to_iso(raw: str) -> str:
+    s = (raw or "").strip()
+    if len(s) == 8 and s.isdigit():
+        return f"{s[:4]}-{s[4:6]}-{s[6:8]}"
+    return s
+
+
+def _iso_to_tally_date(iso: Optional[str]) -> str:
+    if not iso:
+        return ""
+    s = iso.strip().replace("-", "").replace("/", "")
+    return s if len(s) == 8 and s.isdigit() else ""
+
+
+def fetch_tally_vouchers(
+    voucher_type_contains: str,
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    limit: int = 500,
+) -> List[dict]:
+    """
+    Generic Tally voucher exporter for Purchase, Sales, Purchase Order, Sales Order, etc.
+    """
+    _, company_name, _, _ = get_runtime_tally_config()
+    sv_from = _iso_to_tally_date(from_date)
+    sv_to = _iso_to_tally_date(to_date)
+    date_vars = ""
+    if sv_from:
+        date_vars += f"\n        <SVFROMDATE>{sv_from}</SVFROMDATE>"
+    if sv_to:
+        date_vars += f"\n        <SVTODATE>{sv_to}</SVTODATE>"
+
+    xml_req = f"""<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Collection</TYPE>
+    <ID>DynamicVouchers</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      <STATICVARIABLES>
+        <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+        <SVCURRENTCOMPANY>{xml_escape(company_name)}</SVCURRENTCOMPANY>{date_vars}
+      </STATICVARIABLES>
+      <TDL>
+        <TDLMESSAGE>
+          <COLLECTION NAME="DynamicVouchers" ISINITIALIZE="Yes">
+            <TYPE>Voucher</TYPE>
+            <FILTERS>VchFilter</FILTERS>
+            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Reference, Narration, AllInventoryEntries.*, AllLedgerEntries.*</FETCH>
+          </COLLECTION>
+          <SYSTEM TYPE="Formulae" NAME="VchFilter">$VoucherTypeName Contains "{xml_escape(voucher_type_contains)}"</SYSTEM>
+        </TDLMESSAGE>
+      </TDL>
+    </DESC>
+  </BODY>
+</ENVELOPE>"""
+
+    raw_xml = send_tally_request(xml_req, timeout=30)
+    vouchers = re.findall(r"<VOUCHER\s[^>]*>(.*?)</VOUCHER>", raw_xml, re.DOTALL)
+    results: List[dict] = []
+    for v in vouchers[:limit]:
+        v_num_m = re.search(r"<VOUCHERNUMBER[^>]*>([^<]+)</VOUCHERNUMBER>", v)
+        date_m = re.search(r"<DATE[^>]*>([^<]+)</DATE>", v)
+        vtype_m = re.search(r"<VOUCHERTYPENAME[^>]*>([^<]+)</VOUCHERTYPENAME>", v)
+        party_m = re.search(r"<PARTYLEDGERNAME[^>]*>([^<]+)</PARTYLEDGERNAME>", v)
+        ref_m = re.search(r"<REFERENCE[^>]*>([^<]+)</REFERENCE>", v)
+        narr_m = re.search(r"<NARRATION[^>]*>([^<]+)</NARRATION>", v)
+
+        v_date_iso = _tally_date_to_iso(clean_xml_text(date_m.group(1)) if date_m else "")
+        if from_date and v_date_iso and v_date_iso < from_date:
+            continue
+        if to_date and v_date_iso and v_date_iso > to_date:
+            continue
+
+        inv_blocks = re.findall(r"<ALLINVENTORYENTRIES\.LIST>(.*?)</ALLINVENTORYENTRIES\.LIST>", v, re.DOTALL)
+        items = []
+        inv_subtotal = 0.0
+        for ib in inv_blocks:
+            it_m = re.search(r"<STOCKITEMNAME[^>]*>([^<]+)</STOCKITEMNAME>", ib)
+            qty_m = re.search(r"<ACTUALQTY[^>]*>([^<]+)</ACTUALQTY>", ib)
+            amt_m = re.search(r"<AMOUNT[^>]*>([^<]+)</AMOUNT>", ib)
+            rate_m = re.search(r"<RATE[^>]*>([^<]+)</RATE>", ib)
+            qty, unit = parse_qty_and_unit(qty_m.group(1) if qty_m else "1 pcs")
+            amt = abs(float(amt_m.group(1).strip())) if amt_m else 0.0
+            rate = 0.0
+            if rate_m:
+                num_r = re.search(r"([-+]?\d*\.?\d+)", rate_m.group(1))
+                if num_r:
+                    rate = float(num_r.group(1))
+            inv_subtotal += amt
+            items.append(
+                {
+                    "item_name": clean_xml_text(it_m.group(1)) if it_m else "Item",
+                    "quantity": qty,
+                    "unit": unit,
+                    "rate": rate,
+                    "amount": round(amt, 2),
+                }
+            )
+
+        party_name = clean_xml_text(party_m.group(1)) if party_m else ""
+        ledger_blocks = re.findall(r"<(?:ALL)?LEDGERENTRIES\.LIST>(.*?)</(?:ALL)?LEDGERENTRIES\.LIST>", v, re.DOTALL)
+        cgst = sgst = igst = party_total = 0.0
+        for lb in ledger_blocks:
+            lname_m = re.search(r"<LEDGERNAME[^>]*>([^<]+)</LEDGERNAME>", lb)
+            lamt_m = re.search(r"<AMOUNT[^>]*>([^<]+)</AMOUNT>", lb)
+            if not lname_m or not lamt_m:
+                continue
+            lname = clean_xml_text(lname_m.group(1)).lower()
+            try:
+                lamt = abs(float(lamt_m.group(1).strip()))
+            except ValueError:
+                lamt = 0.0
+            if party_name and lname == party_name.lower():
+                party_total = max(party_total, lamt)
+            elif "cgst" in lname:
+                cgst += lamt
+            elif "sgst" in lname:
+                sgst += lamt
+            elif "igst" in lname:
+                igst += lamt
+
+        gst_total = round(cgst + sgst + igst, 2)
+        grand_total = round(party_total if party_total > 0 else (inv_subtotal + gst_total), 2)
+        subtotal = round(inv_subtotal if inv_subtotal > 0 else max(0.0, grand_total - gst_total), 2)
+
+        results.append(
+            {
+                "voucher_number": clean_xml_text(v_num_m.group(1)) if v_num_m else "",
+                "date": v_date_iso,
+                "voucher_type": clean_xml_text(vtype_m.group(1)) if vtype_m else voucher_type_contains,
+                "party_name": party_name,
+                "reference": clean_xml_text(ref_m.group(1)) if ref_m else "",
+                "narration": clean_xml_text(narr_m.group(1)) if narr_m else "",
+                "subtotal": subtotal,
+                "cgst_amount": round(cgst, 2),
+                "sgst_amount": round(sgst, 2),
+                "igst_amount": round(igst, 2),
+                "gst_amount": gst_total,
+                "grand_total": grand_total,
+                "items": items,
+            }
+        )
+    return results

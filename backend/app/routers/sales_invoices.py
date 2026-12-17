@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import ProformaInvoice, SalesInvoice, SalesInvoiceItem, SalesOrder
-from app.services.tally_service import push_sales_voucher_to_tally
+from app.services.tally_service import fetch_tally_vouchers, push_sales_voucher_to_tally
 
 router = APIRouter(prefix="/api/sales-invoices", tags=["sales-invoices"])
 
@@ -300,3 +300,69 @@ def delete_sales_invoice(inv_id: str, db: Session = Depends(get_db)):
     db.delete(inv)
     db.commit()
     return {"deleted": True}
+
+
+@router.post("/sync-from-tally")
+def sync_sis_from_tally(db: Session = Depends(get_db)):
+    try:
+        rows = fetch_tally_vouchers("Sales", limit=500)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Tally offline or unreachable: {e}")
+
+    created = 0
+    updated = 0
+    for r in rows:
+        vtype = (r.get("voucher_type") or "").lower()
+        if "order" in vtype:
+            continue
+        num = (r.get("voucher_number") or "").strip()
+        if not num:
+            continue
+        existing = db.query(SalesInvoice).filter(SalesInvoice.invoice_number == num).first()
+        if existing:
+            existing.tally_synced = True
+            existing.tally_voucher_number = num
+            existing.tally_error = None
+            updated += 1
+            continue
+
+        si_items = [
+            SalesInvoiceItem(
+                item_name=it.get("item_name") or "Item",
+                hsn_code="",
+                quantity=float(it.get("quantity") or 1.0),
+                unit=it.get("unit") or "pcs",
+                rate=float(it.get("rate") or 0.0),
+                gst_percent=18.0,
+                amount=float(it.get("amount") or 0.0),
+            )
+            for it in (r.get("items") or [])
+        ]
+        si = SalesInvoice(
+            invoice_number=num,
+            invoice_date=r.get("date") or datetime.now().strftime("%Y-%m-%d"),
+            customer_name=r.get("party_name") or "Unknown Customer",
+            voucher_type=r.get("voucher_type") or "Sales",
+            notes=r.get("narration") or "",
+            subtotal=float(r.get("subtotal") or 0.0),
+            cgst_amount=float(r.get("cgst_amount") or 0.0),
+            sgst_amount=float(r.get("sgst_amount") or 0.0),
+            igst_amount=float(r.get("igst_amount") or 0.0),
+            gst_amount=float(r.get("gst_amount") or 0.0),
+            grand_total=float(r.get("grand_total") or 0.0),
+            status="ISSUED",
+            tally_synced=True,
+            tally_voucher_number=num,
+            items=si_items,
+        )
+        db.add(si)
+        created += 1
+
+    db.commit()
+    return {
+        "success": True,
+        "total_fetched": created + updated,
+        "created": created,
+        "updated": updated,
+        "message": f"Synced {created + updated} Sales Invoices from Tally ({created} new, {updated} existing).",
+    }
