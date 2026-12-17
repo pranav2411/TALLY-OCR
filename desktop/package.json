@@ -1,7 +1,7 @@
 {
   "name": "tally-live-erp-desktop",
   "version": "1.0.0",
-  "description": "Tally Live ERP & OCR Desktop Application",
+  "description": "Tally Live ERP & OCR Desktop Application (with bundled Backend)",
   "main": "main.js",
   "author": "Pranav Khandelwal",
   "license": "PROPRIETARY",
@@ -25,6 +25,16 @@
       "offline.html",
       "icon.ico",
       "icon.png"
+    ],
+    "extraResources": [
+      {
+        "from": "../backend/dist/tally-backend.exe",
+        "to": "backend/tally-backend.exe"
+      },
+      {
+        "from": "../frontend/out",
+        "to": "frontend-out"
+      }
     ],
     "win": {
       "icon": "icon.ico",

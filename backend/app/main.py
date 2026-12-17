@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -85,7 +86,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-uploads_dir = Path(__file__).resolve().parents[1] / "uploads"
+_data_dir = os.environ.get("TALLY_DATA_DIR", "").strip()
+uploads_dir = (Path(_data_dir) / "uploads") if _data_dir else (Path(__file__).resolve().parents[1] / "uploads")
 uploads_dir.mkdir(parents=True, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=str(uploads_dir)), name="uploads")
 
@@ -103,3 +105,8 @@ app.include_router(sales_invoices.router)
 @app.get("/api/health")
 def health():
     return {"status": "ok", "service": "tally-erp-suite"}
+
+
+_static_dir = os.environ.get("TALLY_STATIC_DIR", "").strip()
+if _static_dir and Path(_static_dir).is_dir():
+    app.mount("/", StaticFiles(directory=_static_dir, html=True), name="static-frontend")

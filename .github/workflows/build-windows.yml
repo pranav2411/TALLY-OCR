@@ -1,10 +1,13 @@
-name: Build Windows Installer (.exe)
+name: Build Windows Installer (.exe with Backend)
 
 on:
   push:
     branches: [main]
     paths:
+      - "backend/**"
+      - "frontend/**"
       - "desktop/**"
+      - ".github/workflows/build-windows.yml"
   workflow_dispatch:
 
 jobs:
@@ -13,12 +16,32 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "20"
 
-      - name: Install desktop dependencies & build NSIS .exe
+      - name: Build static frontend (out/)
+        working-directory: frontend
+        env:
+          STATIC_EXPORT: "1"
+        run: |
+          npm ci || npm install
+          npx next build --webpack
+
+      - name: Build Python backend (.exe via PyInstaller)
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+          pyinstaller --noconfirm --onefile --console --name tally-backend --hidden-import=uvicorn.logging --hidden-import=uvicorn.loops --hidden-import=uvicorn.loops.auto --hidden-import=uvicorn.protocols --hidden-import=uvicorn.protocols.http --hidden-import=uvicorn.protocols.http.auto --hidden-import=uvicorn.lifespan --hidden-import=uvicorn.lifespan.on tally_server.py
+
+      - name: Build Electron NSIS Windows Installer (.exe)
         working-directory: desktop
         run: |
           npm ci || npm install
@@ -27,7 +50,7 @@ jobs:
       - name: Upload Windows Installer & Certificate
         uses: actions/upload-artifact@v4
         with:
-          name: AKFD-Tally-ERP-Windows-Installer
+          name: Tally-Live-ERP-Windows-Installer
           path: |
             desktop/dist/*.exe
             desktop/certs/akfd-code-signing.cer

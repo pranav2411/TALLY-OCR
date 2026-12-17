@@ -1,14 +1,18 @@
 const { app, BrowserWindow, shell, Menu } = require("electron");
+const { spawn } = require("child_process");
+const fs = require("fs");
 const http = require("http");
 const path = require("path");
 
 const CLOUD_URL = "https://tally-ocr.vercel.app";
 const LOCAL_CANDIDATES = ["http://127.0.0.1:3003", "http://127.0.0.1:3000"];
+const BUNDLED_PORT = 18000;
 
 let mainWindow = null;
+let backendProc = null;
 let activeUrl = CLOUD_URL;
 
-function checkLocalUrl(url) {
+function checkHttpReady(url) {
   return new Promise((resolve) => {
     const req = http.get(url, { timeout: 1200 }, (res) => {
       res.resume();
@@ -22,9 +26,59 @@ function checkLocalUrl(url) {
   });
 }
 
+async function waitForBackend(healthUrl, timeoutMs = 15000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    if (await checkHttpReady(healthUrl)) return true;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  return false;
+}
+
+function startBundledBackend() {
+  const exePath = path.join(process.resourcesPath, "backend", "tally-backend.exe");
+  const staticDir = path.join(process.resourcesPath, "frontend-out");
+  if (!fs.existsSync(exePath)) return null;
+
+  const dataDir = app.getPath("userData");
+  fs.mkdirSync(dataDir, { recursive: true });
+
+  const child = spawn(exePath, [], {
+    cwd: dataDir,
+    env: {
+      ...process.env,
+      PORT: String(BUNDLED_PORT),
+      TALLY_DATA_DIR: dataDir,
+      TALLY_STATIC_DIR: fs.existsSync(staticDir) ? staticDir : "",
+    },
+    windowsHide: true,
+    stdio: "ignore",
+  });
+  return child;
+}
+
+function stopBundledBackend() {
+  if (!backendProc || backendProc.killed) return;
+  try {
+    if (process.platform === "win32" && backendProc.pid) {
+      spawn("taskkill", ["/pid", String(backendProc.pid), "/T", "/F"], { windowsHide: true });
+    } else {
+      backendProc.kill("SIGTERM");
+    }
+  } catch {
+    // ignore cleanup error
+  }
+  backendProc = null;
+}
+
 async function resolveAppUrl() {
+  backendProc = startBundledBackend();
+  if (backendProc) {
+    const ready = await waitForBackend(`http://127.0.0.1:${BUNDLED_PORT}/api/health`);
+    if (ready) return `http://127.0.0.1:${BUNDLED_PORT}`;
+  }
   for (const candidate of LOCAL_CANDIDATES) {
-    if (await checkLocalUrl(candidate)) return candidate;
+    if (await checkHttpReady(candidate)) return candidate;
   }
   return CLOUD_URL;
 }
@@ -105,7 +159,10 @@ if (!gotLock) {
 
   app.whenReady().then(createWindow);
 
+  app.on("will-quit", stopBundledBackend);
+
   app.on("window-all-closed", () => {
+    stopBundledBackend();
     if (process.platform !== "darwin") app.quit();
   });
 }

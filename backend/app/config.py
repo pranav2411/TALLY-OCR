@@ -1,8 +1,18 @@
+import os
+from pathlib import Path
 from pydantic_settings import BaseSettings
 
 
+def _default_db_url() -> str:
+    data_dir = os.environ.get("TALLY_DATA_DIR", "").strip()
+    if data_dir:
+        Path(data_dir).mkdir(parents=True, exist_ok=True)
+        return f"sqlite:///{(Path(data_dir) / 'tally_erp.db').as_posix()}"
+    return "sqlite:///./tally_erp.db"
+
+
 class Settings(BaseSettings):
-    DATABASE_URL: str = "sqlite:///./tally_erp.db"
+    DATABASE_URL: str = _default_db_url()
     TALLY_URL: str = "http://127.0.0.1:9000"
     TALLY_COMPANY: str = ""
     TALLY_PURCHASE_LEDGER: str = "Purchase Ledger"
