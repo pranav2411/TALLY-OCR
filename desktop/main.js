@@ -1,19 +1,39 @@
 const { app, BrowserWindow, dialog, shell, Menu } = require("electron");
-const { spawn } = require("child_process");
+const { execFileSync, spawn } = require("child_process");
 const fs = require("fs");
 const http = require("http");
 const https = require("https");
+const net = require("net");
 const os = require("os");
 const path = require("path");
 
 const CLOUD_URL = "https://tally-ocr.vercel.app";
 const LOCAL_CANDIDATES = ["http://127.0.0.1:3003", "http://127.0.0.1:3000"];
-const BUNDLED_PORT = 18000;
 const RELEASE_API = "https://api.github.com/repos/pranav2411/TALLY-OCR/releases/tags/latest";
 
 let mainWindow = null;
 let backendProc = null;
+let bundledPort = 18000;
 let activeUrl = CLOUD_URL;
+
+function getFreePort(preferred = 18000) {
+  return new Promise((resolve) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on("error", () => {
+      const srv2 = net.createServer();
+      srv2.unref();
+      srv2.listen(0, "127.0.0.1", () => {
+        const port = srv2.address().port;
+        srv2.close(() => resolve(port));
+      });
+    });
+    srv.listen(preferred, "127.0.0.1", () => {
+      const port = srv.address().port;
+      srv.close(() => resolve(port));
+    });
+  });
+}
 
 function checkHttpReady(url) {
   return new Promise((resolve) => {
@@ -38,10 +58,18 @@ async function waitForBackend(healthUrl, timeoutMs = 15000) {
   return false;
 }
 
-function startBundledBackend() {
+function startBundledBackend(port) {
   const exePath = path.join(process.resourcesPath, "backend", "tally-backend.exe");
   const staticDir = path.join(process.resourcesPath, "frontend-out");
   if (!fs.existsSync(exePath)) return null;
+
+  if (process.platform === "win32") {
+    try {
+      execFileSync("taskkill", ["/IM", "tally-backend.exe", "/F"], { windowsHide: true, stdio: "ignore" });
+    } catch {
+      // no previous instance running
+    }
+  }
 
   const dataDir = app.getPath("userData");
   const logDir = path.join(dataDir, "logs");
@@ -52,7 +80,7 @@ function startBundledBackend() {
     cwd: dataDir,
     env: {
       ...process.env,
-      PORT: String(BUNDLED_PORT),
+      PORT: String(port),
       TALLY_DATA_DIR: dataDir,
       TALLY_STATIC_DIR: fs.existsSync(staticDir) ? staticDir : "",
     },
@@ -154,6 +182,7 @@ async function checkForAutoUpdate() {
     const batContent = [
       "@echo off",
       "timeout /t 2 /nobreak > nul",
+      "taskkill /IM tally-backend.exe /F > nul 2>&1",
       `copy /y "${tempExe}" "${targetExe}" > nul`,
       `del /q "${tempExe}" > nul 2>&1`,
       `start "" "${targetExe}"`,
@@ -170,10 +199,11 @@ async function checkForAutoUpdate() {
 }
 
 async function resolveAppUrl() {
-  backendProc = startBundledBackend();
+  bundledPort = await getFreePort(18000);
+  backendProc = startBundledBackend(bundledPort);
   if (backendProc) {
-    const ready = await waitForBackend(`http://127.0.0.1:${BUNDLED_PORT}/api/health`);
-    if (ready) return `http://127.0.0.1:${BUNDLED_PORT}`;
+    const ready = await waitForBackend(`http://127.0.0.1:${bundledPort}/api/health`);
+    if (ready) return `http://127.0.0.1:${bundledPort}`;
   }
   for (const candidate of LOCAL_CANDIDATES) {
     if (await checkHttpReady(candidate)) return candidate;
