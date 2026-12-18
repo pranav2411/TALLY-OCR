@@ -24,3 +24,4 @@ out/
 .env.local
 backend/.env
 frontend/.env.local
+scripts/issued_licenses.csv

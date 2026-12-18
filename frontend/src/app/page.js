@@ -31,6 +31,7 @@ import OcrInvoicesTab from "@/components/OcrInvoicesTab";
 import VendorsTab from "@/components/VendorsTab";
 import PaymentsTab from "@/components/PaymentsTab";
 import ReportsTab from "@/components/ReportsTab";
+import LicenseGate from "@/components/LicenseGate";
 
 const NAV_ITEMS = [
   { id: "dashboard", label: "Overview", icon: LayoutDashboard },
@@ -131,6 +132,7 @@ export default function HomePage() {
   }
 
   return (
+    <LicenseGate>
     <div className="min-h-screen flex flex-col">
       {/* Swiss Sticky Header */}
       <header className="no-print sticky top-0 z-40 border-b border-border bg-surface/95 backdrop-blur-md">
@@ -425,5 +427,6 @@ export default function HomePage() {
         onSaved={refreshAll}
       />
     </div>
+    </LicenseGate>
   );
 }

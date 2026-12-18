@@ -1,10 +1,17 @@
+import os
+import tempfile
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+_tmp_dir = tempfile.mkdtemp()
+os.environ["TALLY_DATA_DIR"] = _tmp_dir
+os.environ["TALLY_TEST_MACHINE_ID"] = "TL-1111-2222-3333"
+
 from app.database import Base, get_db
 from app.main import app
+from app.services.license_service import create_signed_license_key
 
 engine = create_engine(
     "sqlite:///:memory:",
@@ -25,6 +32,31 @@ def override_get_db():
 
 app.dependency_overrides[get_db] = override_get_db
 client = TestClient(app)
+
+
+def test_license_enforcement_and_1pc_lock():
+    # Unlicensed API call must be blocked (403)
+    blocked = client.get("/api/stock")
+    assert blocked.status_code == 403
+
+    # Key generated for ANOTHER PC must fail on this PC
+    other_pc_key = create_signed_license_key("TL-AAAA-BBBB-CCCC", days=30)["license_key"]
+    bad_res = client.post("/api/license/activate", json={"license_key": other_pc_key, "customer": "Other PC"})
+    assert bad_res.status_code == 400
+    assert "another PC" in bad_res.json()["detail"]
+
+    # Tampered key must fail checksum/signature
+    tampered = "A" + other_pc_key[1:]
+    tamper_res = client.post("/api/license/activate", json={"license_key": tampered})
+    assert tamper_res.status_code == 400
+
+    # Key generated for THIS PC activates cleanly
+    valid_key = create_signed_license_key("TL-1111-2222-3333", days=30)["license_key"]
+    assert len(valid_key.replace("-", "")) == 32
+    ok_res = client.post("/api/license/activate", json={"license_key": valid_key, "customer": "Test Client"})
+    assert ok_res.status_code == 200
+    assert ok_res.json()["valid"] is True
+    assert ok_res.json()["days_left"] == 30
 
 
 def test_health_and_settings():

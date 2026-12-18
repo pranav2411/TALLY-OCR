@@ -38,6 +38,7 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
   const [testResult, setTestResult] = useState(null);
   const [logsText, setLogsText] = useState("");
   const [showLogs, setShowLogs] = useState(false);
+  const [licenseInfo, setLicenseInfo] = useState(null);
 
   useEffect(() => {
     if (!open) return;
@@ -59,6 +60,9 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
         setHasGeminiKey(Boolean(d.has_gemini_key));
         setTestResult(null);
       })
+      .catch(() => {});
+    apiFetch("/api/license/status")
+      .then((lic) => setLicenseInfo(lic))
       .catch(() => {});
   }, [open]);
 
@@ -159,6 +163,28 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
             </div>
           </div>
 
+          {licenseInfo && (
+            <div className="border border-border bg-background p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="font-mono">
+                <span className="text-[10px] uppercase text-accent block">License (1-PC Bound)</span>
+                <span className="text-foreground font-semibold">{licenseInfo.customer || "Active"}</span>
+                <span className="text-muted"> · {licenseInfo.machine_id} · Expires: </span>
+                <strong>{licenseInfo.expires_at}</strong>
+                {licenseInfo.days_left != null && <span className="text-muted"> ({licenseInfo.days_left}d left)</span>}
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  await apiFetch("/api/license/deactivate", { method: "POST" });
+                  window.location.reload();
+                }}
+                className="border border-accent/40 bg-accent/10 px-2.5 py-1 font-mono text-[10px] uppercase text-accent hover:bg-accent hover:text-surface"
+              >
+                DEACTIVATE KEY
+              </button>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">
@@ -185,6 +211,28 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
               />
             </div>
           </div>
+
+          {licenseInfo && (
+            <div className="border border-border bg-background p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="font-mono">
+                <span className="text-[10px] uppercase text-accent block">License (1-PC Bound)</span>
+                <span className="text-foreground font-semibold">{licenseInfo.customer || "Active"}</span>
+                <span className="text-muted"> · {licenseInfo.machine_id} · Expires: </span>
+                <strong>{licenseInfo.expires_at}</strong>
+                {licenseInfo.days_left != null && <span className="text-muted"> ({licenseInfo.days_left}d left)</span>}
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  await apiFetch("/api/license/deactivate", { method: "POST" });
+                  window.location.reload();
+                }}
+                className="border border-accent/40 bg-accent/10 px-2.5 py-1 font-mono text-[10px] uppercase text-accent hover:bg-accent hover:text-surface"
+              >
+                DEACTIVATE KEY
+              </button>
+            </div>
+          )}
 
           <div className="border border-border bg-background p-3 space-y-2.5">
             <div className="font-mono text-[10px] uppercase tracking-wider text-accent">
@@ -225,6 +273,28 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
               </div>
             </div>
           </div>
+
+          {licenseInfo && (
+            <div className="border border-border bg-background p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="font-mono">
+                <span className="text-[10px] uppercase text-accent block">License (1-PC Bound)</span>
+                <span className="text-foreground font-semibold">{licenseInfo.customer || "Active"}</span>
+                <span className="text-muted"> · {licenseInfo.machine_id} · Expires: </span>
+                <strong>{licenseInfo.expires_at}</strong>
+                {licenseInfo.days_left != null && <span className="text-muted"> ({licenseInfo.days_left}d left)</span>}
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  await apiFetch("/api/license/deactivate", { method: "POST" });
+                  window.location.reload();
+                }}
+                className="border border-accent/40 bg-accent/10 px-2.5 py-1 font-mono text-[10px] uppercase text-accent hover:bg-accent hover:text-surface"
+              >
+                DEACTIVATE KEY
+              </button>
+            </div>
+          )}
 
           <div>
             <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">
@@ -271,6 +341,28 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
               ))}
             </div>
           </div>
+
+          {licenseInfo && (
+            <div className="border border-border bg-background p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="font-mono">
+                <span className="text-[10px] uppercase text-accent block">License (1-PC Bound)</span>
+                <span className="text-foreground font-semibold">{licenseInfo.customer || "Active"}</span>
+                <span className="text-muted"> · {licenseInfo.machine_id} · Expires: </span>
+                <strong>{licenseInfo.expires_at}</strong>
+                {licenseInfo.days_left != null && <span className="text-muted"> ({licenseInfo.days_left}d left)</span>}
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  await apiFetch("/api/license/deactivate", { method: "POST" });
+                  window.location.reload();
+                }}
+                className="border border-accent/40 bg-accent/10 px-2.5 py-1 font-mono text-[10px] uppercase text-accent hover:bg-accent hover:text-surface"
+              >
+                DEACTIVATE KEY
+              </button>
+            </div>
+          )}
 
           {testResult && (
             <div
@@ -333,6 +425,28 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
               </button>
             </div>
           </div>
+
+          {licenseInfo && (
+            <div className="border border-border bg-background p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="font-mono">
+                <span className="text-[10px] uppercase text-accent block">License (1-PC Bound)</span>
+                <span className="text-foreground font-semibold">{licenseInfo.customer || "Active"}</span>
+                <span className="text-muted"> · {licenseInfo.machine_id} · Expires: </span>
+                <strong>{licenseInfo.expires_at}</strong>
+                {licenseInfo.days_left != null && <span className="text-muted"> ({licenseInfo.days_left}d left)</span>}
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  await apiFetch("/api/license/deactivate", { method: "POST" });
+                  window.location.reload();
+                }}
+                className="border border-accent/40 bg-accent/10 px-2.5 py-1 font-mono text-[10px] uppercase text-accent hover:bg-accent hover:text-surface"
+              >
+                DEACTIVATE KEY
+              </button>
+            </div>
+          )}
           {showLogs && (
             <pre className="max-h-48 overflow-auto border border-border bg-foreground p-3 font-mono text-[11px] text-surface whitespace-pre-wrap">
               {logsText || "No logs yet."}

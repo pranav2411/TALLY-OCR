@@ -1,13 +1,15 @@
 import os
 from pathlib import Path
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from sqlalchemy import text
 from app.config import settings
 from app.database import Base, engine
-from app.routers import boms, invoices, payments, proforma, purchase_orders, reports, sales_invoices, sales_orders, stock, tally, vendors
+from app.routers import boms, invoices, license as license_router, payments, proforma, purchase_orders, reports, sales_invoices, sales_orders, stock, tally, vendors
+from app.services.license_service import get_active_license_status
 
 Base.metadata.create_all(bind=engine)
 
@@ -87,6 +89,19 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def license_guard(request: Request, call_next):
+    path = request.url.path
+    if path.startswith("/api/") and path not in {"/api/health", "/api/license/status", "/api/license/activate", "/api/license/deactivate"}:
+        status_info = get_active_license_status()
+        if not status_info.get("valid"):
+            return JSONResponse(
+                status_code=403,
+                content={"detail": status_info.get("error") or "License required. Please activate Tally Live ERP."},
+            )
+    return await call_next(request)
+
 _data_dir = os.environ.get("TALLY_DATA_DIR", "").strip()
 uploads_dir = (Path(_data_dir) / "uploads") if _data_dir else (Path(__file__).resolve().parents[1] / "uploads")
 uploads_dir.mkdir(parents=True, exist_ok=True)
@@ -103,6 +118,7 @@ app.include_router(sales_orders.router)
 app.include_router(sales_invoices.router)
 app.include_router(reports.router)
 app.include_router(payments.router)
+app.include_router(license_router.router)
 
 
 @app.get("/api/health")
