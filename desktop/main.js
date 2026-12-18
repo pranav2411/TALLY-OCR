@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, shell, Menu } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, shell, Menu } = require("electron");
 const { execFileSync, spawn } = require("child_process");
 const fs = require("fs");
 const http = require("http");
@@ -149,19 +149,37 @@ function downloadFile(url, dest) {
   });
 }
 
-async function checkForAutoUpdate() {
-  if (process.platform !== "win32" || !app.isPackaged) return;
+async function checkForAutoUpdate(manual = false) {
+  if (process.platform !== "win32" || !app.isPackaged) {
+    if (manual) {
+      await dialog.showMessageBox(mainWindow, {
+        type: "info",
+        title: "Tally Live ERP",
+        message: "Auto-update is only available in the packaged Windows .exe.",
+      });
+    }
+    return { status: "dev" };
+  }
   try {
     const metaPath = path.join(__dirname, "build-meta.json");
     const meta = fs.existsSync(metaPath) ? JSON.parse(fs.readFileSync(metaPath, "utf8")) : { build: "0" };
     const currentBuild = parseInt(meta.build || "0", 10) || 0;
-    if (currentBuild <= 0) return;
+    if (currentBuild <= 0 && !manual) return { status: "local" };
 
     const release = await fetchJson(RELEASE_API);
     const m = String(release.body || "").match(/Build #(\d+)/i);
     const remoteBuild = m ? parseInt(m[1], 10) : 0;
     const asset = (release.assets || []).find((a) => a.name === "Tally-Live-ERP.exe");
-    if (!asset || remoteBuild <= currentBuild) return;
+    if (!asset || remoteBuild <= currentBuild) {
+      if (manual) {
+        await dialog.showMessageBox(mainWindow, {
+          type: "info",
+          title: "Tally Live ERP — Up to Date",
+          message: `You are running the latest version (Build #${currentBuild}).`,
+        });
+      }
+      return { status: "up_to_date", currentBuild, remoteBuild };
+    }
 
     const choice = await dialog.showMessageBox(mainWindow, {
       type: "info",
@@ -193,8 +211,14 @@ async function checkForAutoUpdate() {
     stopBundledBackend();
     spawn("cmd.exe", ["/c", batPath], { detached: true, windowsHide: true, stdio: "ignore" }).unref();
     app.quit();
-  } catch {
-    // ignore background update check failures
+  } catch (err) {
+    if (manual) {
+      await dialog.showMessageBox(mainWindow, {
+        type: "error",
+        title: "Update Check Failed",
+        message: `Could not check for updates: ${err?.message || err}`,
+      });
+    }
   }
 }
 
@@ -226,6 +250,7 @@ async function createWindow() {
     show: false,
     backgroundColor: "#fafafa",
     webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
@@ -289,7 +314,10 @@ if (!gotLock) {
     }
   });
 
-  app.whenReady().then(createWindow);
+  app.whenReady().then(() => {
+    ipcMain.handle("check-for-updates", () => checkForAutoUpdate(true));
+    createWindow();
+  });
 
   app.on("will-quit", stopBundledBackend);
 

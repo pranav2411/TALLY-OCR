@@ -14,6 +14,7 @@ import {
   ScanLine,
   Settings,
   ShoppingCart,
+  Download,
   Wallet,
 } from "lucide-react";
 import { apiFetch, formatINR } from "@/lib/api";
@@ -68,6 +69,8 @@ export default function HomePage() {
   const [overviewReady, setOverviewReady] = useState(false);
   const [reorderItem, setReorderItem] = useState(null);
   const [enabledTabs, setEnabledTabs] = useState({});
+  const [isDesktopApp, setIsDesktopApp] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
 
   async function refreshAll() {
     try {
@@ -103,6 +106,7 @@ export default function HomePage() {
   }
 
   useEffect(() => {
+    setIsDesktopApp(Boolean(typeof window !== "undefined" && window.tallyDesktop?.isDesktop));
     refreshAll();
     const timer = setInterval(() => {
       apiFetch("/api/tally/status")
@@ -150,6 +154,24 @@ export default function HomePage() {
           </div>
 
           <div className="flex items-center gap-2">
+            {isDesktopApp && (
+              <button
+                type="button"
+                disabled={checkingUpdate}
+                onClick={async () => {
+                  setCheckingUpdate(true);
+                  try {
+                    await window.tallyDesktop.checkForUpdates();
+                  } finally {
+                    setCheckingUpdate(false);
+                  }
+                }}
+                className="inline-flex h-8 items-center gap-1.5 border border-border bg-surface px-2.5 font-mono text-[11px] text-muted transition-colors hover:border-foreground hover:text-foreground disabled:opacity-50"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{checkingUpdate ? "CHECKING..." : "UPDATE APP"}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
@@ -245,41 +267,49 @@ export default function HomePage() {
 
             {/* KPI Grid */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <button
-                onClick={() => setActiveTab("stock")}
-                className="border border-border bg-surface p-5 text-left transition-colors hover:border-foreground"
-              >
-                <div className="font-mono text-[10px] uppercase tracking-wider text-muted">Stock Items</div>
-                <div className="mt-2 font-mono text-2xl font-semibold text-foreground">{stockItems.length}</div>
-                <div className="mt-1 font-mono text-xs text-muted">Val: {formatINR(totalStockValue)}</div>
-              </button>
-              <button
-                onClick={() => setActiveTab("po")}
-                className="border border-border bg-surface p-5 text-left transition-colors hover:border-foreground"
-              >
-                <div className="font-mono text-[10px] uppercase tracking-wider text-muted">Purchase Orders</div>
-                <div className="mt-2 font-mono text-2xl font-semibold text-foreground">{poCount + tallyPoCount}</div>
-                <div className="mt-1 font-mono text-xs text-muted">{poCount} app · {tallyPoCount} Tally</div>
-              </button>
-              <button
-                onClick={() => setActiveTab("bom")}
-                className="border border-border bg-surface p-5 text-left transition-colors hover:border-foreground"
-              >
-                <div className="font-mono text-[10px] uppercase tracking-wider text-muted">Product BOMs</div>
-                <div className="mt-2 font-mono text-2xl font-semibold text-foreground">{boms.length}</div>
-                <div className="mt-1 font-mono text-xs text-muted">Material &amp; total costing</div>
-              </button>
-              <button
-                onClick={() => setActiveTab("ocr")}
-                className="border border-border bg-surface p-5 text-left transition-colors hover:border-foreground"
-              >
-                <div className="font-mono text-[10px] uppercase tracking-wider text-muted">OCR Invoices</div>
-                <div className="mt-2 font-mono text-2xl font-semibold text-foreground">{invCount}</div>
-                <div className="mt-1 font-mono text-xs text-muted">Scan, link PO &amp; post to Tally</div>
-              </button>
+              {enabledTabs.stock !== false && (
+                <button
+                  onClick={() => setActiveTab("stock")}
+                  className="border border-border bg-surface p-5 text-left transition-colors hover:border-foreground"
+                >
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-muted">Stock Items</div>
+                  <div className="mt-2 font-mono text-2xl font-semibold text-foreground">{stockItems.length}</div>
+                  <div className="mt-1 font-mono text-xs text-muted">Val: {formatINR(totalStockValue)}</div>
+                </button>
+              )}
+              {enabledTabs.po !== false && (
+                <button
+                  onClick={() => setActiveTab("po")}
+                  className="border border-border bg-surface p-5 text-left transition-colors hover:border-foreground"
+                >
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-muted">Purchase Orders</div>
+                  <div className="mt-2 font-mono text-2xl font-semibold text-foreground">{poCount + tallyPoCount}</div>
+                  <div className="mt-1 font-mono text-xs text-muted">{poCount} app · {tallyPoCount} Tally</div>
+                </button>
+              )}
+              {enabledTabs.bom !== false && (
+                <button
+                  onClick={() => setActiveTab("bom")}
+                  className="border border-border bg-surface p-5 text-left transition-colors hover:border-foreground"
+                >
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-muted">Product BOMs</div>
+                  <div className="mt-2 font-mono text-2xl font-semibold text-foreground">{boms.length}</div>
+                  <div className="mt-1 font-mono text-xs text-muted">Material &amp; total costing</div>
+                </button>
+              )}
+              {(enabledTabs.ocr !== false || enabledTabs.purchase_invoices !== false) && (
+                <button
+                  onClick={() => setActiveTab(enabledTabs.ocr !== false ? "ocr" : "purchase_invoices")}
+                  className="border border-border bg-surface p-5 text-left transition-colors hover:border-foreground"
+                >
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-muted">Purchase / OCR Invoices</div>
+                  <div className="mt-2 font-mono text-2xl font-semibold text-foreground">{invCount}</div>
+                  <div className="mt-1 font-mono text-xs text-muted">Scan, link PO &amp; post to Tally</div>
+                </button>
+              )}
             </div>
 
-            {/* Workflow + Quick PI */}
+            {/* Workflow + Quick Action */}
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div className="border border-border bg-surface p-5">
                 <div className="font-mono text-[10px] uppercase tracking-wider text-accent">Workflow</div>
@@ -287,24 +317,40 @@ export default function HomePage() {
                 <ol className="mt-3 space-y-2 text-xs text-muted list-decimal list-inside">
                   <li>Set Tally URL (<code className="border border-border bg-background px-1 font-mono">127.0.0.1:9000</code> or public link) in <strong>TALLY URL</strong>.</li>
                   <li>Click <strong>SYNC TALLY</strong> to pull Stock, Closing Rates, and BOMs.</li>
-                  <li>Create <strong>Purchase Orders (PO)</strong> &amp; <strong>Proforma Invoices (PI)</strong>.</li>
-                  <li>Scan supplier bills in <strong>OCR Invoice &rarr; Tally</strong>, link to PO, and post Purchase Voucher.</li>
-                  <li>Track live <strong>Material &amp; Total Product Costing</strong> and post Stock Journals.</li>
+                  {enabledTabs.po !== false && <li>Create <strong>Purchase Orders (PO)</strong> &amp; sync from Tally.</li>}
+                  {enabledTabs.ocr !== false && <li>Scan supplier bills in <strong>OCR Invoice &rarr; Tally</strong>, link to PO, and post Purchase Voucher.</li>}
+                  {enabledTabs.reports !== false && <li>View live <strong>Reports &amp; GST</strong> with PDF / Excel / GSTR-2B export.</li>}
                 </ol>
               </div>
-              <div className="border border-border bg-surface p-5 flex flex-col justify-between">
-                <div>
-                  <div className="font-mono text-[10px] uppercase tracking-wider text-muted">Sales / Quotations</div>
-                  <h3 className="mt-1 text-sm font-semibold text-foreground">Proforma Invoices (PI)</h3>
-                  <p className="mt-2 font-mono text-xs text-muted">Total PIs created: <strong className="text-foreground">{piCount}</strong></p>
+              {enabledTabs.pi !== false ? (
+                <div className="border border-border bg-surface p-5 flex flex-col justify-between">
+                  <div>
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-muted">Sales / Quotations</div>
+                    <h3 className="mt-1 text-sm font-semibold text-foreground">Proforma Invoices (PI)</h3>
+                    <p className="mt-2 font-mono text-xs text-muted">Total PIs created: <strong className="text-foreground">{piCount}</strong></p>
+                  </div>
+                  <button
+                    onClick={() => setActiveTab("pi")}
+                    className="mt-4 w-fit bg-foreground px-4 py-2 font-mono text-xs font-medium text-surface transition-colors hover:bg-accent"
+                  >
+                    OPEN PROFORMA INVOICES
+                  </button>
                 </div>
-                <button
-                  onClick={() => setActiveTab("pi")}
-                  className="mt-4 w-fit bg-foreground px-4 py-2 font-mono text-xs font-medium text-surface transition-colors hover:bg-accent"
-                >
-                  OPEN PROFORMA INVOICES
-                </button>
-              </div>
+              ) : enabledTabs.reports !== false ? (
+                <div className="border border-border bg-surface p-5 flex flex-col justify-between">
+                  <div>
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-muted">Analytics &amp; GST</div>
+                    <h3 className="mt-1 text-sm font-semibold text-foreground">Tally Reports &amp; GST</h3>
+                    <p className="mt-2 font-mono text-xs text-muted">Download PDF / Excel reports &amp; reconcile GSTR-2B.</p>
+                  </div>
+                  <button
+                    onClick={() => setActiveTab("reports")}
+                    className="mt-4 w-fit bg-foreground px-4 py-2 font-mono text-xs font-medium text-surface transition-colors hover:bg-accent"
+                  >
+                    OPEN REPORTS
+                  </button>
+                </div>
+              ) : null}
             </div>
           </div>
         </div>
