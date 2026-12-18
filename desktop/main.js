@@ -1,12 +1,15 @@
-const { app, BrowserWindow, shell, Menu } = require("electron");
+const { app, BrowserWindow, dialog, shell, Menu } = require("electron");
 const { spawn } = require("child_process");
 const fs = require("fs");
 const http = require("http");
+const https = require("https");
+const os = require("os");
 const path = require("path");
 
 const CLOUD_URL = "https://tally-ocr.vercel.app";
 const LOCAL_CANDIDATES = ["http://127.0.0.1:3003", "http://127.0.0.1:3000"];
 const BUNDLED_PORT = 18000;
+const RELEASE_API = "https://api.github.com/repos/pranav2411/TALLY-OCR/releases/tags/latest";
 
 let mainWindow = null;
 let backendProc = null;
@@ -43,7 +46,7 @@ function startBundledBackend() {
   const dataDir = app.getPath("userData");
   fs.mkdirSync(dataDir, { recursive: true });
 
-  const child = spawn(exePath, [], {
+  return spawn(exePath, [], {
     cwd: dataDir,
     env: {
       ...process.env,
@@ -54,7 +57,6 @@ function startBundledBackend() {
     windowsHide: true,
     stdio: "ignore",
   });
-  return child;
 }
 
 function stopBundledBackend() {
@@ -69,6 +71,97 @@ function stopBundledBackend() {
     // ignore cleanup error
   }
   backendProc = null;
+}
+
+function fetchJson(url) {
+  return new Promise((resolve, reject) => {
+    https
+      .get(url, { headers: { "User-Agent": "Tally-Live-ERP-Updater" }, timeout: 8000 }, (res) => {
+        let data = "";
+        res.on("data", (c) => (data += c));
+        res.on("end", () => {
+          try {
+            resolve(JSON.parse(data));
+          } catch (e) {
+            reject(e);
+          }
+        });
+      })
+      .on("error", reject);
+  });
+}
+
+function downloadFile(url, dest) {
+  return new Promise((resolve, reject) => {
+    const go = (targetUrl, redirects = 0) => {
+      if (redirects > 5) return reject(new Error("Too many redirects"));
+      https
+        .get(targetUrl, { headers: { "User-Agent": "Tally-Live-ERP-Updater" } }, (res) => {
+          if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+            res.resume();
+            return go(res.headers.location, redirects + 1);
+          }
+          if (res.statusCode !== 200) {
+            res.resume();
+            return reject(new Error(`Download failed (${res.statusCode})`));
+          }
+          const file = fs.createWriteStream(dest);
+          res.pipe(file);
+          file.on("finish", () => file.close(resolve));
+          file.on("error", reject);
+        })
+        .on("error", reject);
+    };
+    go(url);
+  });
+}
+
+async function checkForAutoUpdate() {
+  if (process.platform !== "win32" || !app.isPackaged) return;
+  try {
+    const metaPath = path.join(__dirname, "build-meta.json");
+    const meta = fs.existsSync(metaPath) ? JSON.parse(fs.readFileSync(metaPath, "utf8")) : { build: "0" };
+    const currentBuild = parseInt(meta.build || "0", 10) || 0;
+    if (currentBuild <= 0) return;
+
+    const release = await fetchJson(RELEASE_API);
+    const m = String(release.body || "").match(/Build #(\d+)/i);
+    const remoteBuild = m ? parseInt(m[1], 10) : 0;
+    const asset = (release.assets || []).find((a) => a.name === "Tally-Live-ERP.exe");
+    if (!asset || remoteBuild <= currentBuild) return;
+
+    const choice = await dialog.showMessageBox(mainWindow, {
+      type: "info",
+      buttons: ["Update & Restart", "Later"],
+      defaultId: 0,
+      cancelId: 1,
+      title: "Tally Live ERP — Update Available",
+      message: `A newer version (Build #${remoteBuild}) is available.`,
+      detail: "Click 'Update & Restart' to download and replace your .exe automatically.",
+    });
+    if (choice.response !== 0) return;
+
+    const tempExe = path.join(os.tmpdir(), "Tally-Live-ERP-update.exe");
+    await downloadFile(asset.browser_download_url, tempExe);
+
+    const targetExe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+    const batPath = path.join(os.tmpdir(), "tally-live-erp-update.bat");
+    const batContent = [
+      "@echo off",
+      "timeout /t 2 /nobreak > nul",
+      `copy /y "${tempExe}" "${targetExe}" > nul`,
+      `del /q "${tempExe}" > nul 2>&1`,
+      `start "" "${targetExe}"`,
+      `del /q "%~f0"`,
+    ].join("\r\n");
+    fs.writeFileSync(batPath, batContent, "utf8");
+
+    stopBundledBackend();
+    spawn("cmd.exe", ["/c", batPath], { detached: true, windowsHide: true, stdio: "ignore" }).unref();
+    app.quit();
+  } catch {
+    // ignore background update check failures
+  }
 }
 
 async function resolveAppUrl() {
@@ -108,6 +201,7 @@ async function createWindow() {
   mainWindow.once("ready-to-show", () => {
     mainWindow.maximize();
     mainWindow.show();
+    setTimeout(checkForAutoUpdate, 3000);
   });
 
   const activeOrigin = new URL(activeUrl).origin;

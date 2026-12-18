@@ -282,10 +282,12 @@ def sync_sos_from_tally(db: Session = Depends(get_db)):
 
     created = 0
     updated = 0
+    seen_nums = set()
     for r in rows:
         num = (r.get("voucher_number") or "").strip()
-        if not num:
+        if not num or num in seen_nums:
             continue
+        seen_nums.add(num)
         existing = db.query(SalesOrder).filter(SalesOrder.so_number == num).first()
         if existing:
             existing.tally_synced = True

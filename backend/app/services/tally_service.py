@@ -736,12 +736,8 @@ def fetch_tally_purchase_orders(limit: int = 500, force_refresh: bool = False) -
             amt_m = re.search(r"<AMOUNT[^>]*>([^<]+)</AMOUNT>", ib)
             rate_m = re.search(r"<RATE[^>]*>([^<]+)</RATE>", ib)
             qty, unit = parse_qty_and_unit(qty_m.group(1) if qty_m else "1 pcs")
-            amt = abs(float(amt_m.group(1).strip())) if amt_m else 0.0
-            rate = 0.0
-            if rate_m:
-                num_r = re.search(r"([-+]?\d*\.?\d+)", rate_m.group(1))
-                if num_r:
-                    rate = float(num_r.group(1))
+            amt = _safe_float(amt_m.group(1)) if amt_m else 0.0
+            rate = _safe_float(rate_m.group(1)) if rate_m else 0.0
             total_amt += amt
             items.append(
                 {
@@ -1581,6 +1577,19 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         return {"success": False, "message": f"Tally connection error: {e}"}
 
 
+def _safe_float(raw: Optional[str]) -> float:
+    if not raw:
+        return 0.0
+    s = clean_xml_text(str(raw)).replace(",", "")
+    m = re.search(r"([-+]?\d*\.?\d+)", s)
+    if not m:
+        return 0.0
+    try:
+        return abs(float(m.group(1)))
+    except ValueError:
+        return 0.0
+
+
 def _tally_date_to_iso(raw: str) -> str:
     s = (raw or "").strip()
     if len(s) == 8 and s.isdigit():
@@ -1674,12 +1683,8 @@ def fetch_tally_vouchers(
             amt_m = re.search(r"<AMOUNT[^>]*>([^<]+)</AMOUNT>", ib)
             rate_m = re.search(r"<RATE[^>]*>([^<]+)</RATE>", ib)
             qty, unit = parse_qty_and_unit(qty_m.group(1) if qty_m else "1 pcs")
-            amt = abs(float(amt_m.group(1).strip())) if amt_m else 0.0
-            rate = 0.0
-            if rate_m:
-                num_r = re.search(r"([-+]?\d*\.?\d+)", rate_m.group(1))
-                if num_r:
-                    rate = float(num_r.group(1))
+            amt = _safe_float(amt_m.group(1)) if amt_m else 0.0
+            rate = _safe_float(rate_m.group(1)) if rate_m else 0.0
             inv_subtotal += amt
             items.append(
                 {
@@ -1700,10 +1705,7 @@ def fetch_tally_vouchers(
             if not lname_m or not lamt_m:
                 continue
             lname = clean_xml_text(lname_m.group(1)).lower()
-            try:
-                lamt = abs(float(lamt_m.group(1).strip()))
-            except ValueError:
-                lamt = 0.0
+            lamt = _safe_float(lamt_m.group(1))
             if party_name and lname == party_name.lower():
                 party_total = max(party_total, lamt)
             elif "cgst" in lname:

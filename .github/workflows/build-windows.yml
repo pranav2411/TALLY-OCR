@@ -10,6 +10,9 @@ on:
       - ".github/workflows/build-windows.yml"
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-windows:
     runs-on: windows-latest
@@ -43,17 +46,39 @@ jobs:
           pip install -r requirements.txt pyinstaller
           pyinstaller --noconfirm --onefile --console --name tally-backend --exclude-module pytest --exclude-module _pytest --exclude-module tkinter --exclude-module unittest --hidden-import=uvicorn.logging --hidden-import=uvicorn.loops --hidden-import=uvicorn.loops.auto --hidden-import=uvicorn.protocols --hidden-import=uvicorn.protocols.http --hidden-import=uvicorn.protocols.http.auto --hidden-import=uvicorn.lifespan --hidden-import=uvicorn.lifespan.on tally_server.py
 
-      - name: Build Electron NSIS Windows Installer (.exe)
+      - name: Write build metadata for auto-updater
         working-directory: desktop
+        shell: pwsh
+        run: |
+          @{ build = "${{ github.run_number }}"; sha = "${{ github.sha }}" } | ConvertTo-Json | Set-Content build-meta.json
+
+      - name: Build Electron Portable Windows (.exe)
+        working-directory: desktop
+        shell: pwsh
         run: |
           npm ci || npm install
           npm run build:win
+          $exe = Get-ChildItem -Path dist -Filter "*.exe" | Select-Object -First 1
+          Copy-Item $exe.FullName -Destination "dist/Tally-Live-ERP.exe" -Force
 
-      - name: Upload Windows Installer & Certificate
+      - name: Publish Latest GitHub Release (for Auto-Update)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Tally Live ERP (Latest)
+          body: "Automated Windows Portable build — Build #${{ github.run_number }} (${{ github.sha }})"
+          prerelease: false
+          make_latest: true
+          files: |
+            desktop/dist/Tally-Live-ERP.exe
+            desktop/certs/akfd-code-signing.cer
+            desktop/certs/install-cert.bat
+
+      - name: Upload Windows Portable & Certificate Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Tally-Live-ERP-Windows-Installer
           path: |
-            desktop/dist/*.exe
+            desktop/dist/Tally-Live-ERP.exe
             desktop/certs/akfd-code-signing.cer
             desktop/certs/install-cert.bat

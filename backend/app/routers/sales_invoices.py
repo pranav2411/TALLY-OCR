@@ -311,13 +311,15 @@ def sync_sis_from_tally(db: Session = Depends(get_db)):
 
     created = 0
     updated = 0
+    seen_nums = set()
     for r in rows:
         vtype = (r.get("voucher_type") or "").lower()
         if "order" in vtype:
             continue
         num = (r.get("voucher_number") or "").strip()
-        if not num:
+        if not num or num in seen_nums:
             continue
+        seen_nums.add(num)
         existing = db.query(SalesInvoice).filter(SalesInvoice.invoice_number == num).first()
         if existing:
             existing.tally_synced = True
