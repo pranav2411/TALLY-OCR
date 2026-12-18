@@ -298,3 +298,16 @@ def list_ledgers():
         return {"ledgers": fetch_tally_ledgers()}
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Tally offline: {e}")
+
+
+@router.get("/logs")
+def get_backend_logs(lines: int = 150):
+    import os
+    from pathlib import Path
+
+    data_dir = os.environ.get("TALLY_DATA_DIR", "").strip()
+    log_file = (Path(data_dir) / "logs" / "backend.log") if data_dir else (Path(__file__).resolve().parents[2] / "logs" / "backend.log")
+    if not log_file.exists():
+        return {"log_path": str(log_file), "lines": ["No log file created yet."]}
+    content = log_file.read_text(encoding="utf-8", errors="ignore").splitlines()
+    return {"log_path": str(log_file), "lines": content[-max(10, min(lines, 500)):]}

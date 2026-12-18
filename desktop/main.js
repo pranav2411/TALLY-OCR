@@ -44,9 +44,11 @@ function startBundledBackend() {
   if (!fs.existsSync(exePath)) return null;
 
   const dataDir = app.getPath("userData");
-  fs.mkdirSync(dataDir, { recursive: true });
+  const logDir = path.join(dataDir, "logs");
+  fs.mkdirSync(logDir, { recursive: true });
+  const logStream = fs.createWriteStream(path.join(logDir, "backend.log"), { flags: "a" });
 
-  return spawn(exePath, [], {
+  const child = spawn(exePath, [], {
     cwd: dataDir,
     env: {
       ...process.env,
@@ -55,8 +57,11 @@ function startBundledBackend() {
       TALLY_STATIC_DIR: fs.existsSync(staticDir) ? staticDir : "",
     },
     windowsHide: true,
-    stdio: "ignore",
+    stdio: ["ignore", "pipe", "pipe"],
   });
+  if (child.stdout) child.stdout.pipe(logStream);
+  if (child.stderr) child.stderr.pipe(logStream);
+  return child;
 }
 
 function stopBundledBackend() {
@@ -232,6 +237,9 @@ async function createWindow() {
     } else if ((input.control || input.meta) && input.key.toLowerCase() === "p") {
       event.preventDefault();
       mainWindow.webContents.print();
+    } else if ((input.control || input.meta) && input.shift && input.key.toLowerCase() === "i") {
+      event.preventDefault();
+      mainWindow.webContents.toggleDevTools();
     }
   });
 

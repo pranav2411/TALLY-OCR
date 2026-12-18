@@ -36,6 +36,8 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testResult, setTestResult] = useState(null);
+  const [logsText, setLogsText] = useState("");
+  const [showLogs, setShowLogs] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -292,14 +294,28 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
           )}
 
           <div className="flex items-center justify-between border-t border-border pt-4">
-            <button
-              type="button"
-              onClick={handleTest}
-              disabled={testing}
-              className="border border-border bg-surface px-3 py-2 font-mono text-xs font-medium text-foreground hover:border-foreground disabled:opacity-50"
-            >
-              {testing ? "TESTING..." : "TEST CONNECTION"}
-            </button>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={handleTest}
+                disabled={testing}
+                className="border border-border bg-surface px-3 py-2 font-mono text-xs font-medium text-foreground hover:border-foreground disabled:opacity-50"
+              >
+                {testing ? "TESTING..." : "TEST CONNECTION"}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (showLogs) return setShowLogs(false);
+                  const res = await apiFetch("/api/tally/logs?lines=120").catch((e) => ({ lines: [e.message] }));
+                  setLogsText((res.lines || []).join("\n"));
+                  setShowLogs(true);
+                }}
+                className="border border-border bg-background px-3 py-2 font-mono text-xs text-muted hover:border-foreground hover:text-foreground"
+              >
+                {showLogs ? "HIDE LOGS" : "VIEW LOGS"}
+              </button>
+            </div>
             <div className="flex gap-2">
               <button
                 type="button"
@@ -317,6 +333,11 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
               </button>
             </div>
           </div>
+          {showLogs && (
+            <pre className="max-h-48 overflow-auto border border-border bg-foreground p-3 font-mono text-[11px] text-surface whitespace-pre-wrap">
+              {logsText || "No logs yet."}
+            </pre>
+          )}
         </form>
       </div>
     </div>
