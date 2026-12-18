@@ -185,7 +185,7 @@ def check_duplicate_invoice(invoice_number: str = "", vendor_name: str = "", db:
 
 @router.get("")
 def list_invoices(db: Session = Depends(get_db)):
-    rows = db.query(ScannedInvoice).order_by(ScannedInvoice.created_at.desc()).all()
+    rows = db.query(ScannedInvoice).order_by(ScannedInvoice.invoice_date.desc(), ScannedInvoice.invoice_number.desc()).all()
     return {"invoices": [serialize_invoice(r) for r in rows]}
 
 

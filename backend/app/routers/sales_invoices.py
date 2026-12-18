@@ -140,7 +140,7 @@ def get_next_si_number(db: Session = Depends(get_db)):
 
 @router.get("")
 def list_sales_invoices(db: Session = Depends(get_db)):
-    rows = db.query(SalesInvoice).order_by(SalesInvoice.created_at.desc()).all()
+    rows = db.query(SalesInvoice).order_by(SalesInvoice.invoice_date.desc(), SalesInvoice.invoice_number.desc()).all()
     return {"sales_invoices": [serialize_si(r) for r in rows]}
 
 
@@ -325,6 +325,27 @@ def sync_sis_from_tally(db: Session = Depends(get_db)):
             existing.tally_synced = True
             existing.tally_voucher_number = num
             existing.tally_error = None
+            has_dummy_item = not existing.items or (len(existing.items) == 1 and existing.items[0].item_name == "Item" and existing.items[0].rate == 0)
+            if has_dummy_item and r.get("items"):
+                existing.items.clear()
+                for it in r["items"]:
+                    existing.items.append(
+                        SalesInvoiceItem(
+                            item_name=it.get("item_name") or "Item",
+                            hsn_code="",
+                            quantity=float(it.get("quantity") or 1.0),
+                            unit=it.get("unit") or "pcs",
+                            rate=float(it.get("rate") or 0.0),
+                            gst_percent=18.0,
+                            amount=float(it.get("amount") or 0.0),
+                        )
+                    )
+                existing.subtotal = float(r.get("subtotal") or existing.subtotal or 0.0)
+                existing.cgst_amount = float(r.get("cgst_amount") or 0.0)
+                existing.sgst_amount = float(r.get("sgst_amount") or 0.0)
+                existing.igst_amount = float(r.get("igst_amount") or 0.0)
+                existing.gst_amount = float(r.get("gst_amount") or 0.0)
+                existing.grand_total = float(r.get("grand_total") or existing.grand_total or 0.0)
             updated += 1
             continue
 

@@ -134,7 +134,7 @@ def get_next_so_number(db: Session = Depends(get_db)):
 
 @router.get("")
 def list_sales_orders(db: Session = Depends(get_db)):
-    rows = db.query(SalesOrder).order_by(SalesOrder.created_at.desc()).all()
+    rows = db.query(SalesOrder).order_by(SalesOrder.so_date.desc(), SalesOrder.so_number.desc()).all()
     return {"sales_orders": [serialize_so(r) for r in rows]}
 
 

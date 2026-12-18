@@ -1698,13 +1698,15 @@ def fetch_tally_vouchers(
 
         party_name = clean_xml_text(party_m.group(1)) if party_m else ""
         ledger_blocks = re.findall(r"<(?:ALL)?LEDGERENTRIES\.LIST>(.*?)</(?:ALL)?LEDGERENTRIES\.LIST>", v, re.DOTALL)
-        cgst = sgst = igst = party_total = 0.0
+        cgst = sgst = igst = party_total = round_off = 0.0
+        service_items = []
         for lb in ledger_blocks:
             lname_m = re.search(r"<LEDGERNAME[^>]*>([^<]+)</LEDGERNAME>", lb)
             lamt_m = re.search(r"<AMOUNT[^>]*>([^<]+)</AMOUNT>", lb)
             if not lname_m or not lamt_m:
                 continue
-            lname = clean_xml_text(lname_m.group(1)).lower()
+            raw_lname = clean_xml_text(lname_m.group(1))
+            lname = raw_lname.lower()
             lamt = _safe_float(lamt_m.group(1))
             if party_name and lname == party_name.lower():
                 party_total = max(party_total, lamt)
@@ -1714,10 +1716,26 @@ def fetch_tally_vouchers(
                 sgst += lamt
             elif "igst" in lname:
                 igst += lamt
+            elif "round" in lname:
+                round_off += lamt
+            elif lamt > 0:
+                service_items.append(
+                    {
+                        "item_name": raw_lname,
+                        "quantity": 1.0,
+                        "unit": "Service",
+                        "rate": round(lamt, 2),
+                        "amount": round(lamt, 2),
+                    }
+                )
+
+        if not items and service_items:
+            items = service_items
+            inv_subtotal = sum(si["amount"] for si in service_items)
 
         gst_total = round(cgst + sgst + igst, 2)
-        grand_total = round(party_total if party_total > 0 else (inv_subtotal + gst_total), 2)
-        subtotal = round(inv_subtotal if inv_subtotal > 0 else max(0.0, grand_total - gst_total), 2)
+        grand_total = round(party_total if party_total > 0 else (inv_subtotal + gst_total + round_off), 2)
+        subtotal = round(inv_subtotal if inv_subtotal > 0 else max(0.0, grand_total - gst_total - round_off), 2)
 
         results.append(
             {

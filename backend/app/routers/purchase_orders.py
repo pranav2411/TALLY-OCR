@@ -240,7 +240,7 @@ def get_tally_pos(refresh: bool = False, db: Session = Depends(get_db)):
 
 @router.get("")
 def list_purchase_orders(status: Optional[str] = None, db: Session = Depends(get_db)):
-    q = db.query(PurchaseOrder).order_by(PurchaseOrder.created_at.desc())
+    q = db.query(PurchaseOrder).order_by(PurchaseOrder.po_date.desc(), PurchaseOrder.po_number.desc())
     if status:
         q = q.filter(PurchaseOrder.status == status)
     return {"purchase_orders": [serialize_po(p) for p in q.all()]}
