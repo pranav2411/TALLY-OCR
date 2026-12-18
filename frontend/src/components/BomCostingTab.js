@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
-import { Factory, Plus, RefreshCw, Trash2 } from "lucide-react";
-import { apiFetch, formatINR } from "@/lib/api";
+import { Factory, FileSpreadsheet, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { apiFetch, downloadModuleExcel, formatINR } from "@/lib/api";
 import SearchableInput from "@/components/SearchableInput";
 import { useUiDialog } from "@/components/UiDialogProvider";
 
@@ -126,14 +126,23 @@ export default function BomCostingTab({ boms, stockItems, onRefresh }) {
             <span className="font-mono text-[10px] uppercase tracking-wider text-accent">Manufacturing &amp; Costing</span>
             <h3 className="text-base font-semibold tracking-tight text-foreground">Product BOM, Materials &amp; Total Product Costing</h3>
           </div>
-          <button
-            onClick={handleSyncBoms}
-            disabled={syncing}
-            className="inline-flex items-center gap-1.5 bg-foreground px-4 py-2 font-mono text-xs font-medium text-surface transition-colors hover:bg-accent disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
-            {syncing ? "SYNCING..." : "SYNC BOMS FROM TALLY"}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => downloadModuleExcel("boms")}
+              className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-2 font-mono text-xs text-foreground hover:border-foreground"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" /> EXCEL
+            </button>
+            <button
+              onClick={handleSyncBoms}
+              disabled={syncing}
+              className="inline-flex items-center gap-1.5 bg-foreground px-4 py-2 font-mono text-xs font-medium text-surface transition-colors hover:bg-accent disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
+              {syncing ? "SYNCING..." : "SYNC BOMS FROM TALLY"}
+            </button>
+          </div>
         </div>
 
         <form onSubmit={handleSaveBom} className="mt-4 space-y-4">

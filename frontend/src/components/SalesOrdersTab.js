@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
-import { CheckCircle2, Plus, Printer, RefreshCw, Send, Trash2, X } from "lucide-react";
-import { apiFetch, formatINR } from "@/lib/api";
+import { CheckCircle2, FileSpreadsheet, Plus, Printer, RefreshCw, Send, Trash2, X } from "lucide-react";
+import { apiFetch, downloadModuleExcel, formatINR } from "@/lib/api";
 import SearchableInput from "@/components/SearchableInput";
 import { useUiDialog } from "@/components/UiDialogProvider";
 import TallyDocumentModal from "@/components/TallyDocumentModal";
@@ -387,6 +387,13 @@ export default function SalesOrdersTab({ stockItems = [], boms = [], onChanged }
               className="inline-flex items-center gap-1.5 bg-foreground px-3 py-1.5 font-mono text-[11px] font-medium text-surface hover:bg-accent"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> SYNC SALES ORDERS FROM TALLY
+            </button>
+            <button
+              type="button"
+              onClick={() => downloadModuleExcel("sales_orders")}
+              className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-1.5 font-mono text-[11px] text-foreground hover:border-foreground"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" /> EXCEL
             </button>
             <button onClick={loadData} className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-1.5 font-mono text-[11px] text-muted hover:border-foreground hover:text-foreground">
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin text-accent" : ""}`} /> REFRESH

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, CheckCircle2, RefreshCw, Send, Trash2 } from "lucide-react";
-import { apiFetch, formatINR } from "@/lib/api";
+import { ArrowDownLeft, ArrowUpRight, CheckCircle2, FileSpreadsheet, RefreshCw, Send, Trash2 } from "lucide-react";
+import { apiFetch, downloadModuleExcel, formatINR } from "@/lib/api";
 import { useUiDialog } from "@/components/UiDialogProvider";
 
 export default function PaymentsTab() {
@@ -287,9 +287,18 @@ export default function PaymentsTab() {
 
       {/* Recorded Payments & Receipts */}
       <div className="border border-border bg-surface p-5">
-        <h3 className="border-b border-border pb-3 text-base font-semibold text-foreground">
-          Payment &amp; Receipt History ({payments.length})
-        </h3>
+        <div className="flex items-center justify-between border-b border-border pb-3">
+          <h3 className="text-base font-semibold text-foreground">
+            Payment &amp; Receipt History ({payments.length})
+          </h3>
+          <button
+            type="button"
+            onClick={() => downloadModuleExcel("payments")}
+            className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-1.5 font-mono text-[11px] text-foreground hover:border-foreground"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5" /> EXCEL
+          </button>
+        </div>
         <div className="mt-4 overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-border bg-background font-mono text-[10px] uppercase text-muted">

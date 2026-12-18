@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
-import { AlertTriangle, ArrowDownUp, Loader2, RefreshCw, Search, ShoppingCart } from "lucide-react";
-import { apiFetch, formatINR } from "@/lib/api";
+import { AlertTriangle, ArrowDownUp, FileSpreadsheet, Loader2, RefreshCw, Search, ShoppingCart } from "lucide-react";
+import { apiFetch, downloadModuleExcel, formatINR } from "@/lib/api";
 import SearchableInput from "@/components/SearchableInput";
 import { useUiDialog } from "@/components/UiDialogProvider";
 
@@ -91,14 +91,23 @@ export default function StockTab({ onStockChanged, onReorderItem }) {
             <h3 className="text-base font-semibold tracking-tight text-foreground">Stock Maintenance &amp; Tally Sync</h3>
             <p className="font-mono text-xs text-muted">Total Valuation: <strong className="text-foreground">{formatINR(totalValue)}</strong></p>
           </div>
-          <button
-            onClick={handleSyncTally}
-            disabled={syncing}
-            className="inline-flex items-center gap-1.5 bg-foreground px-4 py-2 font-mono text-xs font-medium text-surface transition-colors hover:bg-accent disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
-            {syncing ? "SYNCING..." : "SYNC STOCK FROM TALLY"}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => downloadModuleExcel("stock")}
+              className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-2 font-mono text-xs text-foreground hover:border-foreground"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" /> EXCEL
+            </button>
+            <button
+              onClick={handleSyncTally}
+              disabled={syncing}
+              className="inline-flex items-center gap-1.5 bg-foreground px-4 py-2 font-mono text-xs font-medium text-surface transition-colors hover:bg-accent disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
+              {syncing ? "SYNCING..." : "SYNC STOCK FROM TALLY"}
+            </button>
+          </div>
         </div>
 
         <form onSubmit={handleAdjust} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-6">

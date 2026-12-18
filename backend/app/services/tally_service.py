@@ -356,7 +356,7 @@ def _fetch_tally_parties(child_of: str) -> List[dict]:
             <TYPE>Ledger</TYPE>
             <CHILDOF>{xml_escape(child_of)}</CHILDOF>
             <BELONGSTO>Yes</BELONGSTO>
-            <FETCH>Name, Parent, GUID, PartyGSTIN, StateName, LedgerPhone, LedgerMobile, IncomeTaxNumber, Address</FETCH>
+            <FETCH>Name, Parent, GUID, PartyGSTIN, StateName, LedgerPhone, LedgerMobile, Email, EmailCC, IncomeTaxNumber, Address</FETCH>
           </COLLECTION>
         </TDLMESSAGE>
       </TDL>
@@ -372,6 +372,7 @@ def _fetch_tally_parties(child_of: str) -> List[dict]:
         phone_m = re.search(r"<LEDGERMOBILE[^>]*>([^<]+)</LEDGERMOBILE>", content) or re.search(
             r"<LEDGERPHONE[^>]*>([^<]+)</LEDGERPHONE>", content
         )
+        email_m = re.search(r"<EMAIL[^>]*>([^<]+)</EMAIL>", content) or re.search(r"<EMAILCC[^>]*>([^<]+)</EMAILCC>", content)
         guid_m = re.search(r"<GUID[^>]*>([^<]+)</GUID>", content)
         addr_lines = [clean_xml_text(a) for a in re.findall(r"<ADDRESS[^>]*>([^<]+)</ADDRESS>", content)]
         rows.append(
@@ -380,6 +381,7 @@ def _fetch_tally_parties(child_of: str) -> List[dict]:
                 "gst": clean_xml_text(gst_m.group(1)) if gst_m else "",
                 "state": clean_xml_text(state_m.group(1)) if state_m else "",
                 "phone": clean_xml_text(phone_m.group(1)) if phone_m else "",
+                "email": clean_xml_text(email_m.group(1)) if email_m else "",
                 "address": ", ".join(a for a in addr_lines if a),
                 "tally_guid": clean_xml_text(guid_m.group(1)) if guid_m else "",
             }
@@ -1697,7 +1699,9 @@ def fetch_tally_vouchers(
             )
 
         party_name = clean_xml_text(party_m.group(1)) if party_m else ""
-        ledger_blocks = re.findall(r"<(?:ALL)?LEDGERENTRIES\.LIST>(.*?)</(?:ALL)?LEDGERENTRIES\.LIST>", v, re.DOTALL)
+        ledger_blocks = re.findall(r"<ALLLEDGERENTRIES\.LIST>(.*?)</ALLLEDGERENTRIES\.LIST>", v, re.DOTALL)
+        if not ledger_blocks:
+            ledger_blocks = re.findall(r"<LEDGERENTRIES\.LIST>(.*?)</LEDGERENTRIES\.LIST>", v, re.DOTALL)
         cgst = sgst = igst = party_total = round_off = 0.0
         service_items = []
         for lb in ledger_blocks:
@@ -1737,9 +1741,13 @@ def fetch_tally_vouchers(
         grand_total = round(party_total if party_total > 0 else (inv_subtotal + gst_total + round_off), 2)
         subtotal = round(inv_subtotal if inv_subtotal > 0 else max(0.0, grand_total - gst_total - round_off), 2)
 
+        v_num_str = clean_xml_text(v_num_m.group(1)) if v_num_m else ""
+        if not v_num_str and grand_total == 0:
+            continue
+
         results.append(
             {
-                "voucher_number": clean_xml_text(v_num_m.group(1)) if v_num_m else "",
+                "voucher_number": v_num_str,
                 "date": v_date_iso,
                 "voucher_type": clean_xml_text(vtype_m.group(1)) if vtype_m else voucher_type_contains,
                 "party_name": party_name,

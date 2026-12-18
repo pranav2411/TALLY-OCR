@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
-import { CheckCircle2, Eye, RefreshCw, Search, Send, Trash2, X } from "lucide-react";
-import { apiFetch, formatINR } from "@/lib/api";
+import { CheckCircle2, Eye, FileSpreadsheet, RefreshCw, Search, Send, Trash2, X } from "lucide-react";
+import { apiFetch, downloadModuleExcel, formatINR } from "@/lib/api";
 import { useUiDialog } from "@/components/UiDialogProvider";
 import TallyDocumentModal from "@/components/TallyDocumentModal";
 
@@ -84,14 +84,23 @@ export default function PurchaseInvoicesTab({ onChanged }) {
               Filtered Total: <strong className="text-foreground">{formatINR(totalSum)}</strong>
             </p>
           </div>
-          <button
-            onClick={handleSyncFromTally}
-            disabled={syncing}
-            className="inline-flex items-center gap-1.5 bg-foreground px-4 py-2 font-mono text-xs font-medium text-surface transition-colors hover:bg-accent disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
-            {syncing ? "SYNCING..." : "SYNC PURCHASE INVOICES FROM TALLY"}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => downloadModuleExcel("purchase_invoices")}
+              className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-2 font-mono text-xs text-foreground hover:border-foreground"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" /> EXCEL
+            </button>
+            <button
+              onClick={handleSyncFromTally}
+              disabled={syncing}
+              className="inline-flex items-center gap-1.5 bg-foreground px-4 py-2 font-mono text-xs font-medium text-surface transition-colors hover:bg-accent disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
+              {syncing ? "SYNCING..." : "SYNC PURCHASE INVOICES FROM TALLY"}
+            </button>
+          </div>
         </div>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">

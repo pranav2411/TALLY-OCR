@@ -29,3 +29,8 @@ export function formatINR(num) {
     maximumFractionDigits: 2,
   }).format(val);
 }
+
+
+export function downloadModuleExcel(moduleName) {
+  window.open(`${API_BASE}/api/reports/export/${encodeURIComponent(moduleName)}`, "_blank");
+}

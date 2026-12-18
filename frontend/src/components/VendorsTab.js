@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Building2, CheckCircle2, Edit3, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
-import { apiFetch } from "@/lib/api";
+import { Building2, CheckCircle2, Edit3, FileSpreadsheet, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { apiFetch, downloadModuleExcel } from "@/lib/api";
 import { useUiDialog } from "@/components/UiDialogProvider";
 
 export default function VendorsTab({ onVendorsChanged }) {
@@ -122,15 +122,24 @@ export default function VendorsTab({ onVendorsChanged }) {
               {editingId ? "Edit Vendor" : "Add Vendor (Sundry Creditor)"}
             </h3>
           </div>
-          <button
-            type="button"
-            onClick={handleSyncFromTally}
-            disabled={syncing}
-            className="inline-flex items-center gap-1.5 bg-foreground px-4 py-2 font-mono text-xs font-medium text-surface transition-colors hover:bg-accent disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
-            {syncing ? "SYNCING..." : "SYNC VENDORS FROM TALLY"}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => downloadModuleExcel("vendors")}
+              className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-2 font-mono text-xs text-foreground hover:border-foreground"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" /> EXCEL
+            </button>
+            <button
+              type="button"
+              onClick={handleSyncFromTally}
+              disabled={syncing}
+              className="inline-flex items-center gap-1.5 bg-foreground px-4 py-2 font-mono text-xs font-medium text-surface transition-colors hover:bg-accent disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
+              {syncing ? "SYNCING..." : "SYNC VENDORS FROM TALLY"}
+            </button>
+          </div>
         </div>
 
         <form onSubmit={handleSave} className="mt-4 space-y-3">
@@ -208,6 +217,7 @@ export default function VendorsTab({ onVendorsChanged }) {
                 <th className="px-3 py-2">GSTIN</th>
                 <th className="px-3 py-2">State</th>
                 <th className="px-3 py-2">Phone</th>
+                <th className="px-3 py-2">Email / Gmail</th>
                 <th className="px-3 py-2">Tally</th>
                 <th className="px-3 py-2 text-right">Actions</th>
               </tr>
@@ -219,6 +229,7 @@ export default function VendorsTab({ onVendorsChanged }) {
                   <td className="px-3 py-2 font-mono text-xs text-muted">{v.gstin || "-"}</td>
                   <td className="px-3 py-2 text-xs text-muted">{v.state || "-"}</td>
                   <td className="px-3 py-2 font-mono text-xs text-muted">{v.phone || "-"}</td>
+                  <td className="px-3 py-2 font-mono text-xs text-muted">{v.email || "-"}</td>
                   <td className="px-3 py-2">
                     {v.tally_synced ? (
                       <span className="inline-flex items-center gap-1 font-mono text-[11px] text-emerald-700">
@@ -242,7 +253,7 @@ export default function VendorsTab({ onVendorsChanged }) {
               ))}
               {!loading && !vendors.length && (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center font-mono text-xs text-muted">
+                  <td colSpan={7} className="py-8 text-center font-mono text-xs text-muted">
                     No vendors yet. Click &ldquo;SYNC VENDORS FROM TALLY&rdquo; or add one above.
                   </td>
                 </tr>

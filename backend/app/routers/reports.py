@@ -457,3 +457,78 @@ async def reconcile_gstr2b(
         "missing_in_books": missing_in_books,
         "missing_in_gstr2b": missing_in_gstr2b,
     }
+
+
+@router.get("/export/{module}")
+def export_module_excel(module: str, db: Session = Depends(get_db)):
+    from openpyxl import Workbook
+    from app.models import (
+        PaymentReceipt,
+        ProductBom,
+        ProformaInvoice,
+        StockItem,
+        Vendor,
+    )
+    from app.services.costing_service import calculate_product_costing
+
+    wb = Workbook()
+    ws = wb.active
+    mod = module.strip().lower()
+
+    if mod == "sales_invoices":
+        ws.title = "Sales Invoices"
+        ws.append(["Invoice #", "Date", "Customer", "GSTIN", "SO Ref", "Voucher Type", "Subtotal", "CGST", "SGST", "IGST", "Total GST", "Grand Total", "Tally Synced"])
+        for r in db.query(SalesInvoice).order_by(SalesInvoice.invoice_date.desc(), SalesInvoice.invoice_number.desc()).all():
+            ws.append([r.invoice_number, r.invoice_date, r.customer_name, r.customer_gst, r.so_number, r.voucher_type, r.subtotal, r.cgst_amount, r.sgst_amount, r.igst_amount, r.gst_amount, r.grand_total, "Yes" if r.tally_synced else "No"])
+    elif mod == "sales_orders":
+        ws.title = "Sales Orders"
+        ws.append(["SO #", "Date", "Customer", "GSTIN", "Voucher Type", "Subtotal", "GST", "Grand Total", "Status", "Tally Synced"])
+        for r in db.query(SalesOrder).order_by(SalesOrder.so_date.desc(), SalesOrder.so_number.desc()).all():
+            ws.append([r.so_number, r.so_date, r.customer_name, r.customer_gst, r.voucher_type, r.subtotal, r.gst_amount, r.grand_total, r.status, "Yes" if r.tally_synced else "No"])
+    elif mod == "purchase_orders":
+        ws.title = "Purchase Orders"
+        ws.append(["PO #", "Date", "Supplier", "GSTIN", "Voucher Type", "Subtotal", "GST", "Grand Total", "Status", "Tally Synced"])
+        for r in db.query(PurchaseOrder).order_by(PurchaseOrder.po_date.desc(), PurchaseOrder.po_number.desc()).all():
+            ws.append([r.po_number, r.po_date, r.supplier_name, r.supplier_gst, r.voucher_type, r.subtotal, r.gst_amount, r.grand_total, r.status, "Yes" if r.tally_synced else "No"])
+    elif mod == "purchase_invoices":
+        ws.title = "Purchase Invoices"
+        ws.append(["Invoice #", "Date", "Vendor", "GSTIN", "Linked PO", "Group", "Subtotal", "CGST", "SGST", "IGST", "GST", "Grand Total", "Tally Synced"])
+        for r in db.query(ScannedInvoice).order_by(ScannedInvoice.invoice_date.desc(), ScannedInvoice.invoice_number.desc()).all():
+            ws.append([r.invoice_number, r.invoice_date, r.vendor_name, r.vendor_gst, r.po_number, r.stock_group, r.subtotal, r.cgst_amount, r.sgst_amount, r.igst_amount, r.gst_amount, r.total_amount, "Yes" if r.tally_synced else "No"])
+    elif mod == "proforma_invoices":
+        ws.title = "Proforma Invoices"
+        ws.append(["PI #", "Date", "Customer", "GSTIN", "Subtotal", "GST", "Grand Total", "Advance", "Balance Due", "Tally Synced"])
+        for r in db.query(ProformaInvoice).order_by(ProformaInvoice.pi_date.desc(), ProformaInvoice.pi_number.desc()).all():
+            ws.append([r.pi_number, r.pi_date, r.customer_name, r.customer_gst, r.subtotal, r.gst_amount, r.grand_total, r.advance_amount, r.balance_due, "Yes" if r.tally_synced else "No"])
+    elif mod == "stock":
+        ws.title = "Stock Items"
+        ws.append(["Item Name", "Group", "Category", "Quantity", "Unit", "Valuation Rate", "Total Value", "Min Stock Level"])
+        for r in db.query(StockItem).order_by(StockItem.name.asc()).all():
+            ws.append([r.name, r.tally_parent, r.category, r.stock_quantity, r.unit, r.valuation_rate, round((r.stock_quantity or 0) * (r.valuation_rate or 0), 2), r.min_stock_level])
+    elif mod == "boms":
+        ws.title = "BOM & Costing"
+        ws.append(["Product Name", "Base Qty", "Unit", "Material Cost", "Labour", "Packing", "Other", "Overhead", "Total Cost", "Unit Cost", "Suggested Price"])
+        for b in db.query(ProductBom).order_by(ProductBom.product_name.asc()).all():
+            c = calculate_product_costing(db, b)
+            ws.append([c["product_name"], c["base_quantity"], c["base_unit"], c["material_cost"], c["labour_cost"], c["packing_cost"], c["other_cost"], c["overhead_amount"], c["total_cost"], c["unit_cost"], c["suggested_selling_price"]])
+    elif mod == "vendors":
+        ws.title = "Vendors"
+        ws.append(["Vendor Name", "GSTIN", "State", "Phone", "Email / Gmail", "Address", "Payment Terms", "Tally Synced"])
+        for r in db.query(Vendor).order_by(Vendor.name.asc()).all():
+            ws.append([r.name, r.gstin, r.state, r.phone, r.email, r.address, r.payment_terms, "Yes" if r.tally_synced else "No"])
+    elif mod == "payments":
+        ws.title = "Payments & Receipts"
+        ws.append(["Voucher #", "Type", "Date", "Party Name", "Mode", "Bank/Cash Ledger", "Amount", "Ref #", "Tally Synced"])
+        for r in db.query(PaymentReceipt).order_by(PaymentReceipt.voucher_date.desc(), PaymentReceipt.voucher_number.desc()).all():
+            ws.append([r.voucher_number, r.voucher_type, r.voucher_date, r.party_name, r.payment_mode, r.bank_ledger, r.amount, r.reference_no, "Yes" if r.tally_synced else "No"])
+    else:
+        raise HTTPException(status_code=404, detail=f"Unknown export module: {module}")
+
+    out = BytesIO()
+    wb.save(out)
+    filename = f"{mod}_{datetime.now().strftime('%Y-%m-%d')}.xlsx"
+    return Response(
+        content=out.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

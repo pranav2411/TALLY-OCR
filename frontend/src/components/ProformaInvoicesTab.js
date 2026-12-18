@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
-import { CheckCircle2, Eye, Plus, Printer, Send, Trash2 } from "lucide-react";
-import { apiFetch, formatINR } from "@/lib/api";
+import { CheckCircle2, Eye, FileSpreadsheet, Plus, Printer, Send, Trash2 } from "lucide-react";
+import { apiFetch, downloadModuleExcel, formatINR } from "@/lib/api";
 import SearchableInput from "@/components/SearchableInput";
 import { useUiDialog } from "@/components/UiDialogProvider";
 import TallyDocumentModal from "@/components/TallyDocumentModal";
@@ -259,9 +259,14 @@ export default function ProformaInvoicesTab({ boms = [] }) {
       <div className="border border-border bg-surface p-5">
         <div className="flex items-center justify-between border-b border-border pb-3">
           <h3 className="text-base font-semibold text-foreground">Proforma Invoices ({pis.length})</h3>
-          <button onClick={() => window.print()} className="no-print inline-flex items-center gap-1.5 border border-border bg-background px-3 py-1.5 font-mono text-[11px] text-muted hover:border-foreground hover:text-foreground">
-            <Printer className="h-3.5 w-3.5" /> PRINT
-          </button>
+          <div className="no-print flex gap-2">
+            <button type="button" onClick={() => downloadModuleExcel("proforma_invoices")} className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-1.5 font-mono text-[11px] text-foreground hover:border-foreground">
+              <FileSpreadsheet className="h-3.5 w-3.5" /> EXCEL
+            </button>
+            <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-1.5 font-mono text-[11px] text-muted hover:border-foreground hover:text-foreground">
+              <Printer className="h-3.5 w-3.5" /> PRINT
+            </button>
+          </div>
         </div>
         <div className="mt-4 overflow-x-auto">
           <table className="w-full text-left text-sm">

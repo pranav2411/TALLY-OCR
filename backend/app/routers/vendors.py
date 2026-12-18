@@ -73,6 +73,8 @@ def sync_vendors_from_tally(db: Session = Depends(get_db)):
                 existing.address = sup["address"]
             if sup.get("phone"):
                 existing.phone = sup["phone"]
+            if sup.get("email"):
+                existing.email = sup["email"]
             existing.tally_synced = True
             updated += 1
         else:
@@ -83,6 +85,7 @@ def sync_vendors_from_tally(db: Session = Depends(get_db)):
                     state=sup.get("state") or "",
                     address=sup.get("address") or "",
                     phone=sup.get("phone") or "",
+                    email=sup.get("email") or "",
                     tally_synced=True,
                 )
             )
