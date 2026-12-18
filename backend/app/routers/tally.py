@@ -9,6 +9,7 @@ from app.database import get_db
 from app.models import ProductBom, ProductBomComponent, StockItem, StockMovement, TallyConfig
 from app.services.tally_service import (
     fetch_tally_boms,
+    fetch_tally_company_details,
     fetch_tally_customers,
     fetch_tally_ledgers,
     fetch_tally_po_voucher_types,
@@ -311,3 +312,8 @@ def get_backend_logs(lines: int = 150):
         return {"log_path": str(log_file), "lines": ["No log file created yet."]}
     content = log_file.read_text(encoding="utf-8", errors="ignore").splitlines()
     return {"log_path": str(log_file), "lines": content[-max(10, min(lines, 500)):]}
+
+
+@router.get("/company-info")
+def get_company_info(refresh: bool = False):
+    return fetch_tally_company_details(force_refresh=refresh)

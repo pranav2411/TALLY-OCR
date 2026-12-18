@@ -48,4 +48,22 @@ body {
     background: #ffffff !important;
     background-image: none !important;
   }
+  body.printing-tally-doc > *:not(.tally-print-portal) {
+    display: none !important;
+  }
+  .tally-print-overlay {
+    position: static !important;
+    inset: auto !important;
+    background: transparent !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    display: block !important;
+  }
+  .tally-print-sheet {
+    max-width: 100% !important;
+    width: 100% !important;
+    border: none !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+  }
 }

@@ -1903,3 +1903,84 @@ def push_payment_receipt_to_tally(payload: dict) -> dict:
         return {"success": False, "message": f"Tally Prime: {err_msg}"}
     except Exception as e:
         return {"success": False, "message": f"Tally connection error: {e}"}
+
+
+_company_info_cache = {"at": 0.0, "data": None}
+
+
+def fetch_tally_company_details(force_refresh: bool = False) -> dict:
+    """
+    Fetches the active Tally company's Name, Address, State, GSTIN, Phone, Email.
+    """
+    now = time.time()
+    if not force_refresh and _company_info_cache["data"] and (now - _company_info_cache["at"] < 120):
+        return _company_info_cache["data"]
+
+    _, company_name, _, _ = get_runtime_tally_config()
+    xml_req = """<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Collection</TYPE>
+    <ID>CompanyDetails</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      <STATICVARIABLES>
+        <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+      </STATICVARIABLES>
+      <TDL>
+        <TDLMESSAGE>
+          <COLLECTION NAME="CompanyDetails" ISINITIALIZE="Yes">
+            <TYPE>Company</TYPE>
+            <FETCH>Name, FormalName, Address, StateName, Pincode, Email, PhoneNumber, MobileNo, GSTIN, StartingFrom</FETCH>
+          </COLLECTION>
+        </TDLMESSAGE>
+      </TDL>
+    </DESC>
+  </BODY>
+</ENVELOPE>"""
+    try:
+        raw_xml = send_tally_request(xml_req, timeout=8)
+        blocks = re.findall(r'<COMPANY NAME="([^"]+)"[^>]*>(.*?)</COMPANY>', raw_xml, re.DOTALL)
+        chosen = None
+        for name, content in blocks:
+            cname = clean_xml_text(name)
+            if company_name and cname.lower() == company_name.lower():
+                chosen = (cname, content)
+                break
+        if not chosen and blocks:
+            chosen = (clean_xml_text(blocks[0][0]), blocks[0][1])
+
+        if chosen:
+            cname, content = chosen
+            addr_lines = [clean_xml_text(a) for a in re.findall(r"<ADDRESS[^>]*>([^<]+)</ADDRESS>", content)]
+            state_m = re.search(r"<STATENAME[^>]*>([^<]+)</STATENAME>", content)
+            pin_m = re.search(r"<PINCODE[^>]*>([^<]+)</PINCODE>", content)
+            email_m = re.search(r"<EMAIL[^>]*>([^<]+)</EMAIL>", content)
+            phone_m = re.search(r"<PHONENUMBER[^>]*>([^<]+)</PHONENUMBER>", content) or re.search(r"<MOBILENO[^>]*>([^<]+)</MOBILENO>", content)
+            gst_m = re.search(r"<GSTIN[^>]*>([^<]+)</GSTIN>", content)
+            info = {
+                "name": cname,
+                "address": ", ".join(a for a in addr_lines if a),
+                "state": clean_xml_text(state_m.group(1)) if state_m else "",
+                "pincode": clean_xml_text(pin_m.group(1)) if pin_m else "",
+                "email": clean_xml_text(email_m.group(1)) if email_m else "",
+                "phone": clean_xml_text(phone_m.group(1)) if phone_m else "",
+                "gstin": clean_xml_text(gst_m.group(1)) if gst_m else "",
+            }
+            _company_info_cache["at"] = now
+            _company_info_cache["data"] = info
+            return info
+    except Exception as e:
+        logger.debug(f"Could not fetch company details from Tally: {e}")
+
+    return {
+        "name": company_name or "Tally Live ERP",
+        "address": "",
+        "state": "",
+        "pincode": "",
+        "email": "",
+        "phone": "",
+        "gstin": "",
+    }

@@ -1,6 +1,7 @@
 "use client";
+import { useEffect, useState } from "react";
 import { CheckCircle2, Printer, X } from "lucide-react";
-import { formatINR } from "@/lib/api";
+import { apiFetch, formatINR } from "@/lib/api";
 
 const ONES = [
   "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
@@ -41,27 +42,75 @@ function amountInWordsINR(amount) {
   return `${res} Only`;
 }
 
-export default function TallyDocumentModal({ doc, onClose, companyName = "AKFD JOB WORK" }) {
+export default function TallyDocumentModal({ doc, onClose, companyName = "" }) {
+  const [companyInfo, setCompanyInfo] = useState({
+    name: companyName || "Tally Live ERP",
+    address: "",
+    state: "",
+    pincode: "",
+    email: "",
+    phone: "",
+    gstin: "",
+  });
+
+  useEffect(() => {
+    if (!doc) return;
+    apiFetch("/api/tally/company-info")
+      .then((info) => {
+        if (info?.name) {
+          setCompanyInfo(info);
+        }
+      })
+      .catch(() => {});
+  }, [doc]);
+
   if (!doc) return null;
 
+  const displayCompany = companyName || companyInfo.name || "Tally Live ERP";
   const items = doc.items || [];
   const totalQty = items.reduce((s, it) => s + Number(it.quantity || 0), 0);
-  const subtotal = Number(doc.subtotal || items.reduce((s, it) => s + Number(it.amount ?? it.total ?? (Number(it.quantity || 0) * Number(it.rate || 0))), 0));
+  const subtotal = Number(
+    doc.subtotal ||
+      items.reduce(
+        (s, it) => s + Number(it.amount ?? it.total ?? Number(it.quantity || 0) * Number(it.rate || 0)),
+        0
+      )
+  );
   const cgst = Number(doc.cgst_amount || 0);
   const sgst = Number(doc.sgst_amount || 0);
   const igst = Number(doc.igst_amount || 0);
   const gstFallback = cgst === 0 && sgst === 0 && igst === 0 ? Number(doc.gst_amount || 0) : 0;
+  const totalTax = cgst + sgst + igst + gstFallback;
   const freight = Number(doc.freight_charges || 0);
   const packing = Number(doc.packing_charges || 0);
   const installation = Number(doc.installation_charges || 0);
   const other = Number(doc.other_charges || 0);
   const roundOff = Number(doc.round_off || 0);
   const advance = Number(doc.advance_amount || 0);
-  const grandTotal = Number(doc.grand_total ?? doc.total_amount ?? subtotal + cgst + sgst + igst + gstFallback + freight + packing + installation + other + roundOff);
+  const grandTotal = Number(
+    doc.grand_total ??
+      doc.total_amount ??
+      subtotal + totalTax + freight + packing + installation + other + roundOff
+  );
+
+  // Group HSN summary
+  const hsnMap = {};
+  for (const it of items) {
+    const hsn = (it.hsn_code || "N/A").trim() || "N/A";
+    const amt = Number(it.amount ?? it.total ?? Number(it.quantity || 0) * Number(it.rate || 0));
+    hsnMap[hsn] = (hsnMap[hsn] || 0) + amt;
+  }
+  const hsnRows = Object.entries(hsnMap);
+
+  function handlePrint() {
+    document.body.classList.add("printing-tally-doc");
+    window.print();
+    setTimeout(() => document.body.classList.remove("printing-tally-doc"), 500);
+  }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/50 p-3 sm:p-6 backdrop-blur-xs overflow-y-auto">
-      <div className="w-full max-w-4xl border-2 border-foreground bg-surface shadow-2xl my-auto">
+    <div className="tally-print-portal tally-print-overlay fixed inset-0 z-50 flex items-center justify-center bg-foreground/50 p-3 sm:p-6 backdrop-blur-xs overflow-y-auto">
+      <div className="tally-print-sheet w-full max-w-4xl border-2 border-foreground bg-surface shadow-2xl my-auto">
         {/* Top Action Bar (hidden when printing) */}
         <div className="no-print flex items-center justify-between border-b border-border bg-background px-4 py-2.5">
           <div className="flex items-center gap-2.5">
@@ -78,10 +127,10 @@ export default function TallyDocumentModal({ doc, onClose, companyName = "AKFD J
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={handlePrint}
               className="inline-flex items-center gap-1.5 bg-foreground px-3 py-1.5 font-mono text-xs font-medium text-surface hover:bg-accent"
             >
-              <Printer className="h-3.5 w-3.5" /> PRINT / PDF
+              <Printer className="h-3.5 w-3.5" /> PRINT / SAVE PDF
             </button>
             <button
               type="button"
@@ -97,8 +146,8 @@ export default function TallyDocumentModal({ doc, onClose, companyName = "AKFD J
         <div className="p-5 sm:p-7 text-foreground bg-white">
           {/* Title */}
           <div className="text-center border-b-2 border-foreground pb-2">
-            <div className="font-mono text-xs font-bold uppercase tracking-[0.2em] text-foreground">
-              {doc.docTitle || "VOUCHER"}
+            <div className="font-mono text-sm font-bold uppercase tracking-[0.2em] text-foreground">
+              {doc.docTitle || "TAX INVOICE"}
             </div>
             {doc.voucher_type && (
               <div className="font-mono text-[10px] uppercase text-muted mt-0.5">
@@ -112,15 +161,21 @@ export default function TallyDocumentModal({ doc, onClose, companyName = "AKFD J
             {/* Left: Company + Party */}
             <div className="border-b sm:border-b-0 sm:border-r border-foreground divide-y divide-foreground">
               <div className="p-3">
-                <div className="font-mono text-[9px] uppercase tracking-wider text-muted">Company</div>
-                <div className="text-sm font-bold uppercase">{companyName || "Tally Live ERP"}</div>
+                <div className="text-sm font-bold uppercase">{displayCompany}</div>
+                {companyInfo.address && <div className="text-xs text-muted mt-0.5">{companyInfo.address}</div>}
+                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[11px] text-foreground">
+                  {companyInfo.gstin && <span>GSTIN/UIN: <strong>{companyInfo.gstin}</strong></span>}
+                  {companyInfo.state && <span>State: {companyInfo.state}</span>}
+                  {companyInfo.phone && <span>Ph: {companyInfo.phone}</span>}
+                  {companyInfo.email && <span>{companyInfo.email}</span>}
+                </div>
                 {doc.stock_group && (
                   <div className="font-mono text-[11px] text-muted mt-0.5">Godown / Group: {doc.stock_group}</div>
                 )}
               </div>
               <div className="p-3">
                 <div className="font-mono text-[9px] uppercase tracking-wider text-muted">
-                  {doc.partyLabel || "Party (Buyer / Supplier)"}
+                  {doc.partyLabel || "Buyer (Bill To)"}
                 </div>
                 <div className="text-sm font-bold">{doc.party_name || "-"}</div>
                 {doc.party_address && <div className="text-xs text-muted mt-0.5">{doc.party_address}</div>}
@@ -135,7 +190,7 @@ export default function TallyDocumentModal({ doc, onClose, companyName = "AKFD J
             {/* Right: Metadata grid */}
             <div className="grid grid-cols-2 divide-x divide-y divide-foreground text-xs">
               <div className="p-2.5">
-                <div className="font-mono text-[9px] uppercase text-muted">{doc.numberLabel || "Voucher No."}</div>
+                <div className="font-mono text-[9px] uppercase text-muted">{doc.numberLabel || "Invoice No."}</div>
                 <div className="font-mono font-bold text-sm mt-0.5">{doc.number || "-"}</div>
               </div>
               <div className="p-2.5">
@@ -215,7 +270,6 @@ export default function TallyDocumentModal({ doc, onClose, companyName = "AKFD J
                   <td className="px-2.5 py-1.5 text-right font-mono font-semibold">{formatINR(subtotal)}</td>
                 </tr>
 
-                {/* Extra Charges & Taxes */}
                 {packing !== 0 && (
                   <tr className="border-t border-neutral-200">
                     <td className="border-r border-foreground"></td>
@@ -247,21 +301,21 @@ export default function TallyDocumentModal({ doc, onClose, companyName = "AKFD J
                 {cgst !== 0 && (
                   <tr className="border-t border-neutral-200">
                     <td className="border-r border-foreground"></td>
-                    <td className="border-r border-foreground px-2.5 py-1 text-right font-mono text-[11px]" colSpan={5}>Output / Input CGST</td>
+                    <td className="border-r border-foreground px-2.5 py-1 text-right font-mono text-[11px]" colSpan={5}>CGST</td>
                     <td className="px-2.5 py-1 text-right font-mono">{formatINR(cgst)}</td>
                   </tr>
                 )}
                 {sgst !== 0 && (
                   <tr className="border-t border-neutral-200">
                     <td className="border-r border-foreground"></td>
-                    <td className="border-r border-foreground px-2.5 py-1 text-right font-mono text-[11px]" colSpan={5}>Output / Input SGST</td>
+                    <td className="border-r border-foreground px-2.5 py-1 text-right font-mono text-[11px]" colSpan={5}>SGST</td>
                     <td className="px-2.5 py-1 text-right font-mono">{formatINR(sgst)}</td>
                   </tr>
                 )}
                 {igst !== 0 && (
                   <tr className="border-t border-neutral-200">
                     <td className="border-r border-foreground"></td>
-                    <td className="border-r border-foreground px-2.5 py-1 text-right font-mono text-[11px]" colSpan={5}>Output / Input IGST</td>
+                    <td className="border-r border-foreground px-2.5 py-1 text-right font-mono text-[11px]" colSpan={5}>IGST</td>
                     <td className="px-2.5 py-1 text-right font-mono">{formatINR(igst)}</td>
                   </tr>
                 )}
@@ -292,7 +346,7 @@ export default function TallyDocumentModal({ doc, onClose, companyName = "AKFD J
             </table>
           </div>
 
-          {/* Amount in Words + Advance/Balance */}
+          {/* Amount in Words */}
           <div className="border-x border-b border-foreground p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div>
               <div className="font-mono text-[9px] uppercase text-muted">Amount Chargeable (in words)</div>
@@ -306,16 +360,53 @@ export default function TallyDocumentModal({ doc, onClose, companyName = "AKFD J
             )}
           </div>
 
+          {/* HSN / Tax Summary Table */}
+          {totalTax > 0 && (
+            <div className="border-x border-b border-foreground">
+              <table className="w-full text-left text-[11px] border-collapse">
+                <thead>
+                  <tr className="border-b border-foreground bg-neutral-50 font-mono text-[9px] uppercase text-muted">
+                    <th className="border-r border-foreground px-2.5 py-1.5">HSN/SAC</th>
+                    <th className="border-r border-foreground px-2.5 py-1.5 text-right">Taxable Value</th>
+                    <th className="border-r border-foreground px-2.5 py-1.5 text-right">CGST</th>
+                    <th className="border-r border-foreground px-2.5 py-1.5 text-right">SGST</th>
+                    <th className="border-r border-foreground px-2.5 py-1.5 text-right">IGST</th>
+                    <th className="px-2.5 py-1.5 text-right">Total Tax Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {hsnRows.map(([hsn, val]) => {
+                    const ratio = subtotal > 0 ? val / subtotal : 1 / Math.max(1, hsnRows.length);
+                    return (
+                      <tr key={hsn} className="border-b border-neutral-200 font-mono">
+                        <td className="border-r border-foreground px-2.5 py-1">{hsn}</td>
+                        <td className="border-r border-foreground px-2.5 py-1 text-right">{formatINR(val)}</td>
+                        <td className="border-r border-foreground px-2.5 py-1 text-right">{formatINR(cgst * ratio)}</td>
+                        <td className="border-r border-foreground px-2.5 py-1 text-right">{formatINR(sgst * ratio)}</td>
+                        <td className="border-r border-foreground px-2.5 py-1 text-right">{formatINR((igst + gstFallback) * ratio)}</td>
+                        <td className="px-2.5 py-1 text-right font-semibold">{formatINR(totalTax * ratio)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <div className="px-3 py-1.5 text-[11px]">
+                <span className="font-mono text-[9px] uppercase text-muted">Tax Amount (in words): </span>
+                <span className="font-semibold">{amountInWordsINR(totalTax)}</span>
+              </div>
+            </div>
+          )}
+
           {/* Narration + Signatory */}
           <div className="grid grid-cols-1 sm:grid-cols-2 border-x border-b border-foreground text-xs">
             <div className="border-b sm:border-b-0 sm:border-r border-foreground p-3">
-              <div className="font-mono text-[9px] uppercase text-muted">Narration / Remarks / Declaration</div>
+              <div className="font-mono text-[9px] uppercase text-muted">Declaration / Narration</div>
               <div className="mt-1 text-muted whitespace-pre-line">
-                {doc.notes || "We declare that this voucher shows the actual price of the goods described and that all particulars are true and correct."}
+                {doc.notes || "We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct."}
               </div>
             </div>
             <div className="p-3 flex flex-col justify-between text-right min-h-[76px]">
-              <div className="font-mono text-[10px] font-semibold uppercase">for {companyName || "Tally Live ERP"}</div>
+              <div className="font-mono text-[10px] font-semibold uppercase">for {displayCompany}</div>
               <div className="font-mono text-[10px] text-muted mt-6">Authorised Signatory</div>
             </div>
           </div>
