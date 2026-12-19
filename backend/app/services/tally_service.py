@@ -356,7 +356,7 @@ def _fetch_tally_parties(child_of: str) -> List[dict]:
             <TYPE>Ledger</TYPE>
             <CHILDOF>{xml_escape(child_of)}</CHILDOF>
             <BELONGSTO>Yes</BELONGSTO>
-            <FETCH>Name, Parent, GUID, PartyGSTIN, StateName, LedgerPhone, LedgerMobile, Email, EmailCC, IncomeTaxNumber, Address</FETCH>
+            <FETCH>Name, Parent, GUID, PartyGSTIN, StateName, LedgerPhone, LedgerMobile, Email, EmailCC, LedgerEmail, EmailID, IncomeTaxNumber, Address, LedgerMailingDetails.List</FETCH>
           </COLLECTION>
         </TDLMESSAGE>
       </TDL>
@@ -372,7 +372,13 @@ def _fetch_tally_parties(child_of: str) -> List[dict]:
         phone_m = re.search(r"<LEDGERMOBILE[^>]*>([^<]+)</LEDGERMOBILE>", content) or re.search(
             r"<LEDGERPHONE[^>]*>([^<]+)</LEDGERPHONE>", content
         )
-        email_m = re.search(r"<EMAIL[^>]*>([^<]+)</EMAIL>", content) or re.search(r"<EMAILCC[^>]*>([^<]+)</EMAILCC>", content)
+        email_m = (
+            re.search(r"<EMAIL[^>]*>([^<]+)</EMAIL>", content)
+            or re.search(r"<LEDGEREMAIL[^>]*>([^<]+)</LEDGEREMAIL>", content)
+            or re.search(r"<EMAILID[^>]*>([^<]+)</EMAILID>", content)
+            or re.search(r"<EMAILCC[^>]*>([^<]+)</EMAILCC>", content)
+            or re.search(r"([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})", content)
+        )
         guid_m = re.search(r"<GUID[^>]*>([^<]+)</GUID>", content)
         addr_lines = [clean_xml_text(a) for a in re.findall(r"<ADDRESS[^>]*>([^<]+)</ADDRESS>", content)]
         rows.append(
