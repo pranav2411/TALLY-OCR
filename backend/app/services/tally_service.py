@@ -2130,7 +2130,7 @@ def fetch_tally_ledger_statement(
         <TDLMESSAGE>
           <COLLECTION NAME="LedgerVouchers" ISINITIALIZE="Yes">
             <TYPE>Voucher</TYPE>
-            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Reference, Narration, AllLedgerEntries.*, LedgerEntries.*</FETCH>
+            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Reference, Narration, AllInventoryEntries.*, AllLedgerEntries.*, LedgerEntries.*</FETCH>
           </COLLECTION>
         </TDLMESSAGE>
       </TDL>
@@ -2138,8 +2138,12 @@ def fetch_tally_ledger_statement(
   </BODY>
 </ENVELOPE>"""
 
-    raw_v = send_tally_request(vch_xml, timeout=35)
+    raw_v = send_tally_request(vch_xml, timeout=45)
     vouchers = re.findall(r"<VOUCHER\b[^>]*>(.*?)</VOUCHER>", raw_v, re.DOTALL)
+    logger.info(
+        "Ledger statement '%s' (%s..%s): ledger_blocks=%d open=%s close=%s raw_vouchers=%d",
+        target, sv_from, sv_to, len(l_blocks), info["opening_balance"], info["closing_balance"], len(vouchers),
+    )
     target_low = info["ledger_name"].lower()
     entries = []
 
