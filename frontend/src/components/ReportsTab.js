@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { Download, FileSpreadsheet, FileUp, RefreshCw } from "lucide-react";
 import { apiFetch, formatINR } from "@/lib/api";
+import SearchableInput from "@/components/SearchableInput";
 
 export default function ReportsTab() {
   const today = new Date().toISOString().slice(0, 10);
@@ -13,6 +14,12 @@ export default function ReportsTab() {
   const [loading, setLoading] = useState(false);
   const [gstr2b, setGstr2b] = useState(null);
   const [reconciling, setReconciling] = useState(false);
+
+  const [ledgers, setLedgers] = useState([]);
+  const [selectedLedger, setSelectedLedger] = useState("");
+  const [ledgerData, setLedgerData] = useState(null);
+  const [loadingLedger, setLoadingLedger] = useState(false);
+  const [ledgerError, setLedgerError] = useState("");
 
   async function loadReport(f = fromDate, t = toDate) {
     setLoading(true);
@@ -28,7 +35,27 @@ export default function ReportsTab() {
 
   useEffect(() => {
     loadReport();
+    apiFetch("/api/tally/ledgers")
+      .then((res) => setLedgers(res.ledgers || []))
+      .catch(() => {});
   }, []);
+
+  async function loadLedgerStatement(name = selectedLedger) {
+    if (!name.trim()) return;
+    setLoadingLedger(true);
+    setLedgerError("");
+    try {
+      const res = await apiFetch(
+        `/api/reports/ledger-statement?ledger_name=${encodeURIComponent(name.trim())}&from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`
+      );
+      setLedgerData(res);
+    } catch (err) {
+      setLedgerError(err.message);
+      setLedgerData(null);
+    } finally {
+      setLoadingLedger(false);
+    }
+  }
 
   function applyPreset(preset) {
     const now = new Date();
@@ -368,6 +395,168 @@ export default function ReportsTab() {
                 </table>
               </div>
             )}
+          </div>
+        )}
+      </div>
+
+      {/* Individual Ledger Account Summary / Statement */}
+      <div className="border border-border bg-surface p-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-3">
+          <div>
+            <span className="font-mono text-[10px] uppercase tracking-wider text-accent">Party / Account Ledger</span>
+            <h3 className="text-base font-semibold text-foreground">Individual Ledger Summary &amp; Statement</h3>
+            <p className="font-mono text-xs text-muted">
+              Search any Customer, Vendor, Bank, Cash, or Expense ledger in Tally for {fromDate} to {toDate}.
+            </p>
+          </div>
+          {ledgerData && (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const base = process.env.NEXT_PUBLIC_API_URL || "";
+                  window.open(
+                    `${base}/api/reports/ledger-statement/pdf?ledger_name=${encodeURIComponent(ledgerData.ledger_name)}&from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`,
+                    "_blank"
+                  );
+                }}
+                className="inline-flex items-center gap-1.5 bg-foreground px-3 py-1.5 font-mono text-xs font-medium text-surface hover:bg-accent"
+              >
+                <Download className="h-3.5 w-3.5" /> LEDGER PDF
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const base = process.env.NEXT_PUBLIC_API_URL || "";
+                  window.open(
+                    `${base}/api/reports/ledger-statement/excel?ledger_name=${encodeURIComponent(ledgerData.ledger_name)}&from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`,
+                    "_blank"
+                  );
+                }}
+                className="inline-flex items-center gap-1.5 border border-foreground bg-surface px-3 py-1.5 font-mono text-xs font-medium text-foreground hover:bg-foreground hover:text-surface"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5" /> LEDGER EXCEL
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-end gap-3">
+          <div className="flex-1 min-w-[260px]">
+            <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">
+              Search &amp; Select Tally Ledger ({ledgers.length} loaded)
+            </label>
+            <div className="mt-1">
+              <SearchableInput
+                value={selectedLedger}
+                onChange={(val) => setSelectedLedger(val)}
+                onSelect={(opt) => {
+                  const name = opt.value || opt.name || "";
+                  setSelectedLedger(name);
+                  loadLedgerStatement(name);
+                }}
+                options={ledgers.map((l) => ({
+                  value: l.name,
+                  label: l.name,
+                  sublabel: l.parent || "Ledger",
+                }))}
+                placeholder="Type customer, vendor, bank, or expense ledger..."
+              />
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => loadLedgerStatement()}
+            disabled={loadingLedger || !selectedLedger.trim()}
+            className="inline-flex items-center gap-1.5 bg-foreground px-4 py-2 font-mono text-xs font-medium text-surface hover:bg-accent disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loadingLedger ? "animate-spin" : ""}`} />
+            {loadingLedger ? "LOADING..." : "FETCH LEDGER REPORT"}
+          </button>
+        </div>
+
+        {ledgerError && (
+          <div className="mt-3 border border-accent/40 bg-accent/5 px-3 py-2 font-mono text-xs text-accent">
+            {ledgerError}
+          </div>
+        )}
+
+        {ledgerData && (
+          <div className="mt-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border border-border bg-background px-3 py-2 font-mono text-xs">
+              <div>
+                <strong className="text-foreground">{ledgerData.ledger_name}</strong>
+                {ledgerData.parent && <span className="text-muted"> · {ledgerData.parent}</span>}
+                {ledgerData.gstin && <span className="text-muted"> · GSTIN: {ledgerData.gstin}</span>}
+                {ledgerData.phone && <span className="text-muted"> · Ph: {ledgerData.phone}</span>}
+                {ledgerData.email && <span className="text-muted"> · {ledgerData.email}</span>}
+              </div>
+              <span className="text-muted">{ledgerData.entries.length} voucher(s)</span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 font-mono text-xs">
+              <div className="border border-border bg-background p-3">
+                <div className="text-[10px] uppercase text-muted">Opening Balance</div>
+                <div className="mt-1 text-base font-bold text-foreground">
+                  {formatINR(ledgerData.opening_abs)} {ledgerData.opening_type}
+                </div>
+              </div>
+              <div className="border border-border bg-background p-3">
+                <div className="text-[10px] uppercase text-muted">Total Debit (Dr)</div>
+                <div className="mt-1 text-base font-bold text-foreground">{formatINR(ledgerData.total_debit)}</div>
+              </div>
+              <div className="border border-border bg-background p-3">
+                <div className="text-[10px] uppercase text-muted">Total Credit (Cr)</div>
+                <div className="mt-1 text-base font-bold text-foreground">{formatINR(ledgerData.total_credit)}</div>
+              </div>
+              <div className="border border-accent/40 bg-accent/5 p-3">
+                <div className="text-[10px] uppercase text-accent">Closing Balance</div>
+                <div className="mt-1 text-base font-bold text-accent">
+                  {formatINR(ledgerData.closing_abs)} {ledgerData.closing_type}
+                </div>
+              </div>
+            </div>
+
+            <div className="max-h-96 overflow-auto border border-border">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 border-b border-border bg-background font-mono text-[10px] uppercase text-muted">
+                  <tr>
+                    <th className="px-2.5 py-2">Date</th>
+                    <th className="px-2.5 py-2">Voucher #</th>
+                    <th className="px-2.5 py-2">Type</th>
+                    <th className="px-2.5 py-2">Particulars</th>
+                    <th className="px-2.5 py-2 text-right">Debit (Dr)</th>
+                    <th className="px-2.5 py-2 text-right">Credit (Cr)</th>
+                    <th className="px-2.5 py-2 text-right">Balance</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {ledgerData.entries.map((e, idx) => (
+                    <tr key={idx} className="hover:bg-background">
+                      <td className="px-2.5 py-1.5 font-mono text-muted">{e.date}</td>
+                      <td className="px-2.5 py-1.5 font-mono font-semibold">{e.voucher_number || "-"}</td>
+                      <td className="px-2.5 py-1.5 font-mono text-[11px]">{e.voucher_type}</td>
+                      <td className="px-2.5 py-1.5">
+                        <div>{e.particulars}</div>
+                        {e.narration && <div className="text-[10px] text-muted">{e.narration}</div>}
+                      </td>
+                      <td className="px-2.5 py-1.5 text-right font-mono">{e.debit ? formatINR(e.debit) : "-"}</td>
+                      <td className="px-2.5 py-1.5 text-right font-mono">{e.credit ? formatINR(e.credit) : "-"}</td>
+                      <td className="px-2.5 py-1.5 text-right font-mono font-semibold">
+                        {formatINR(e.balance)} {e.balance_type}
+                      </td>
+                    </tr>
+                  ))}
+                  {!ledgerData.entries.length && (
+                    <tr>
+                      <td colSpan={7} className="py-6 text-center font-mono text-muted">
+                        No transactions for {ledgerData.ledger_name} between {fromDate} and {toDate}.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </div>

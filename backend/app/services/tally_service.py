@@ -2010,3 +2010,202 @@ def fetch_tally_company_details(force_refresh: bool = False) -> dict:
         "phone": "",
         "gstin": "",
     }
+
+
+def fetch_tally_ledger_statement(
+    ledger_name: str,
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+) -> dict:
+    """
+    Fetches an individual Tally ledger's details (Opening/Closing Balance, Parent, GSTIN)
+    and all vouchers involving that ledger within [from_date, to_date].
+    """
+    _, company_name, _, _ = get_runtime_tally_config()
+    target = (ledger_name or "").strip()
+    if not target:
+        raise ValueError("Ledger name is required.")
+
+    sv_from = _iso_to_tally_date(from_date) or "20200401"
+    sv_to = _iso_to_tally_date(to_date) or "20300331"
+
+    # 1. Fetch Ledger master info (OpeningBalance, ClosingBalance, Parent, GSTIN, Phone, Email)
+    ledger_xml = f"""<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Collection</TYPE>
+    <ID>SingleLedgerInfo</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      <STATICVARIABLES>
+        <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+        <SVCURRENTCOMPANY>{xml_escape(company_name)}</SVCURRENTCOMPANY>
+        <SVFROMDATE>{sv_from}</SVFROMDATE>
+        <SVTODATE>{sv_to}</SVTODATE>
+      </STATICVARIABLES>
+      <TDL>
+        <TDLMESSAGE>
+          <COLLECTION NAME="SingleLedgerInfo" ISINITIALIZE="Yes">
+            <TYPE>Ledger</TYPE>
+            <FILTERS>ExactLedger</FILTERS>
+            <FETCH>Name, Parent, OpeningBalance, ClosingBalance, PartyGSTIN, StateName, LedgerMobile, LedgerPhone, Email</FETCH>
+          </COLLECTION>
+          <SYSTEM TYPE="Formulae" NAME="ExactLedger">$Name = "{xml_escape(target)}"</SYSTEM>
+        </TDLMESSAGE>
+      </TDL>
+    </DESC>
+  </BODY>
+</ENVELOPE>"""
+
+    raw_l = send_tally_request(ledger_xml, timeout=15)
+    l_blocks = re.findall(r'<LEDGER NAME="([^"]+)"[^>]*>(.*?)</LEDGER>', raw_l, re.DOTALL)
+    info = {
+        "ledger_name": target,
+        "parent": "",
+        "gstin": "",
+        "state": "",
+        "phone": "",
+        "email": "",
+        "opening_balance": 0.0,
+        "closing_balance": 0.0,
+    }
+    if l_blocks:
+        lname, lcontent = l_blocks[0]
+        info["ledger_name"] = clean_xml_text(lname)
+        for tag, key in [
+            ("PARENT", "parent"),
+            ("PARTYGSTIN", "gstin"),
+            ("STATENAME", "state"),
+            ("EMAIL", "email"),
+        ]:
+            m = re.search(rf"<{tag}[^>]*>([^<]+)</{tag}>", lcontent)
+            if m:
+                info[key] = clean_xml_text(m.group(1))
+        pm = re.search(r"<LEDGERMOBILE[^>]*>([^<]+)</LEDGERMOBILE>", lcontent) or re.search(r"<LEDGERPHONE[^>]*>([^<]+)</LEDGERPHONE>", lcontent)
+        if pm:
+            info["phone"] = clean_xml_text(pm.group(1))
+        for tag, key in [("OPENINGBALANCE", "opening_balance"), ("CLOSINGBALANCE", "closing_balance")]:
+            bm = re.search(rf"<{tag}[^>]*>([^<]+)</{tag}>", lcontent)
+            if bm:
+                try:
+                    info[key] = float(bm.group(1).strip().replace(",", ""))
+                except ValueError:
+                    pass
+
+    # 2. Fetch all vouchers in period and match any voucher touching this ledger
+    vch_xml = f"""<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Collection</TYPE>
+    <ID>LedgerVouchers</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      <STATICVARIABLES>
+        <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+        <SVCURRENTCOMPANY>{xml_escape(company_name)}</SVCURRENTCOMPANY>
+        <SVFROMDATE>{sv_from}</SVFROMDATE>
+        <SVTODATE>{sv_to}</SVTODATE>
+      </STATICVARIABLES>
+      <TDL>
+        <TDLMESSAGE>
+          <COLLECTION NAME="LedgerVouchers" ISINITIALIZE="Yes">
+            <TYPE>Voucher</TYPE>
+            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Reference, Narration, AllLedgerEntries.*</FETCH>
+          </COLLECTION>
+        </TDLMESSAGE>
+      </TDL>
+    </DESC>
+  </BODY>
+</ENVELOPE>"""
+
+    raw_v = send_tally_request(vch_xml, timeout=35)
+    vouchers = re.findall(r"<VOUCHER\b[^>]*>(.*?)</VOUCHER>", raw_v, re.DOTALL)
+    target_low = info["ledger_name"].lower()
+    entries = []
+
+    for v in vouchers:
+        date_m = re.search(r"<DATE[^>]*>([^<]+)</DATE>", v)
+        v_date = _tally_date_to_iso(clean_xml_text(date_m.group(1)) if date_m else "")
+        if from_date and v_date and v_date < from_date:
+            continue
+        if to_date and v_date and v_date > to_date:
+            continue
+
+        ledger_blocks = re.findall(r"<ALLLEDGERENTRIES\.LIST>(.*?)</ALLLEDGERENTRIES\.LIST>", v, re.DOTALL)
+        if not ledger_blocks:
+            ledger_blocks = re.findall(r"<LEDGERENTRIES\.LIST>(.*?)</LEDGERENTRIES\.LIST>", v, re.DOTALL)
+
+        matched_amt = None
+        other_ledgers = []
+        for lb in ledger_blocks:
+            ln_m = re.search(r"<LEDGERNAME[^>]*>([^<]+)</LEDGERNAME>", lb)
+            la_m = re.search(r"<AMOUNT[^>]*>([^<]+)</AMOUNT>", lb)
+            if not ln_m or not la_m:
+                continue
+            ln = clean_xml_text(ln_m.group(1))
+            try:
+                signed_amt = float(la_m.group(1).strip().replace(",", ""))
+            except ValueError:
+                signed_amt = 0.0
+            if ln.lower() == target_low:
+                matched_amt = (matched_amt or 0.0) + signed_amt
+            else:
+                other_ledgers.append(ln)
+
+        if matched_amt is None or abs(matched_amt) < 0.005:
+            continue
+
+        v_num_m = re.search(r"<VOUCHERNUMBER[^>]*>([^<]+)</VOUCHERNUMBER>", v)
+        vtype_m = re.search(r"<VOUCHERTYPENAME[^>]*>([^<]+)</VOUCHERTYPENAME>", v)
+        party_m = re.search(r"<PARTYLEDGERNAME[^>]*>([^<]+)</PARTYLEDGERNAME>", v)
+        narr_m = re.search(r"<NARRATION[^>]*>([^<]+)</NARRATION>", v)
+
+        # In Tally XML: negative amount = Debit (Dr), positive amount = Credit (Cr)
+        debit = round(abs(matched_amt), 2) if matched_amt < 0 else 0.0
+        credit = round(abs(matched_amt), 2) if matched_amt > 0 else 0.0
+        particulars = clean_xml_text(party_m.group(1)) if party_m else ""
+        if not particulars or particulars.lower() == target_low:
+            particulars = ", ".join(other_ledgers[:3]) or "-"
+
+        entries.append(
+            {
+                "date": v_date,
+                "voucher_number": clean_xml_text(v_num_m.group(1)) if v_num_m else "",
+                "voucher_type": clean_xml_text(vtype_m.group(1)) if vtype_m else "",
+                "particulars": particulars,
+                "narration": clean_xml_text(narr_m.group(1)) if narr_m else "",
+                "debit": debit,
+                "credit": credit,
+            }
+        )
+
+    entries.sort(key=lambda x: (x["date"], x["voucher_number"]))
+
+    running = float(info["opening_balance"] or 0.0)
+    total_debit = 0.0
+    total_credit = 0.0
+    for e in entries:
+        total_debit += e["debit"]
+        total_credit += e["credit"]
+        # Tally convention: Dr is negative, Cr is positive
+        running = round(running - e["debit"] + e["credit"], 2)
+        e["balance"] = round(abs(running), 2)
+        e["balance_type"] = "Dr" if running < 0 else "Cr"
+
+    return {
+        **info,
+        "company": company_name,
+        "from_date": from_date or "",
+        "to_date": to_date or "",
+        "total_debit": round(total_debit, 2),
+        "total_credit": round(total_credit, 2),
+        "opening_abs": round(abs(info["opening_balance"]), 2),
+        "opening_type": "Dr" if info["opening_balance"] < 0 else "Cr",
+        "closing_abs": round(abs(running), 2),
+        "closing_type": "Dr" if running < 0 else "Cr",
+        "entries": entries,
+    }

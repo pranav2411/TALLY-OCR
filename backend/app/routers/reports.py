@@ -532,3 +532,137 @@ def export_module_excel(module: str, db: Session = Depends(get_db)):
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+@router.get("/ledger-statement")
+def get_ledger_statement(
+    ledger_name: str,
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+):
+    from app.services.tally_service import fetch_tally_ledger_statement
+
+    today = datetime.now().strftime("%Y-%m-%d")
+    f_date = from_date or f"{today[:7]}-01"
+    t_date = to_date or today
+    try:
+        return fetch_tally_ledger_statement(ledger_name, from_date=f_date, to_date=t_date)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Could not fetch ledger statement from Tally: {e}")
+
+
+@router.get("/ledger-statement/pdf")
+def download_ledger_statement_pdf(
+    ledger_name: str,
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+):
+    from app.services.tally_service import fetch_tally_ledger_statement
+
+    today = datetime.now().strftime("%Y-%m-%d")
+    f_date = from_date or f"{today[:7]}-01"
+    t_date = to_date or today
+    try:
+        data = fetch_tally_ledger_statement(ledger_name, from_date=f_date, to_date=t_date)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Could not fetch ledger statement from Tally: {e}")
+
+    buf = BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=12 * mm, rightMargin=12 * mm, topMargin=12 * mm, bottomMargin=12 * mm)
+    styles = getSampleStyleSheet()
+    elements = [
+        Paragraph(f"<b>Ledger Statement: {data['ledger_name']}</b>", styles["Title"]),
+        Paragraph(
+            f"Company: <b>{data['company']}</b> | Group: {data['parent'] or '-'} | Period: <b>{f_date}</b> to <b>{t_date}</b>",
+            styles["Normal"],
+        ),
+        Spacer(1, 8),
+        Paragraph(
+            f"Opening: <b>{data['opening_abs']:,.2f} {data['opening_type']}</b> | "
+            f"Total Debit: <b>{data['total_debit']:,.2f}</b> | "
+            f"Total Credit: <b>{data['total_credit']:,.2f}</b> | "
+            f"Closing: <b>{data['closing_abs']:,.2f} {data['closing_type']}</b>",
+            styles["Normal"],
+        ),
+        Spacer(1, 10),
+    ]
+
+    rows = [["Date", "Voucher #", "Type", "Particulars", "Debit (INR)", "Credit (INR)", "Balance"]]
+    for e in data["entries"]:
+        rows.append(
+            [
+                e["date"],
+                e["voucher_number"],
+                e["voucher_type"][:14],
+                e["particulars"][:28],
+                f"{e['debit']:,.2f}" if e["debit"] else "-",
+                f"{e['credit']:,.2f}" if e["credit"] else "-",
+                f"{e['balance']:,.2f} {e['balance_type']}",
+            ]
+        )
+    if len(rows) == 1:
+        rows.append(["-", "-", "-", "No transactions in this period", "-", "-", "-"])
+
+    t = Table(rows, colWidths=[21 * mm, 24 * mm, 24 * mm, 47 * mm, 22 * mm, 22 * mm, 26 * mm])
+    t.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0a0a0a")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTSIZE", (0, 0), (-1, -1), 7.5),
+                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#d4d4d4")),
+                ("ALIGN", (4, 1), (-1, -1), "RIGHT"),
+                ("PADDING", (0, 0), (-1, -1), 4),
+            ]
+        )
+    )
+    elements.append(t)
+    doc.build(elements)
+
+    safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in data["ledger_name"])[:40]
+    filename = f"Ledger_{safe_name}_{f_date}_to_{t_date}.pdf"
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/ledger-statement/excel")
+def download_ledger_statement_excel(
+    ledger_name: str,
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+):
+    from openpyxl import Workbook
+    from app.services.tally_service import fetch_tally_ledger_statement
+
+    today = datetime.now().strftime("%Y-%m-%d")
+    f_date = from_date or f"{today[:7]}-01"
+    t_date = to_date or today
+    try:
+        data = fetch_tally_ledger_statement(ledger_name, from_date=f_date, to_date=t_date)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Could not fetch ledger statement from Tally: {e}")
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Ledger Statement"
+    ws.append(["Ledger Statement", data["ledger_name"]])
+    ws.append(["Company", data["company"], "Group", data["parent"], "Period", f"{f_date} to {t_date}"])
+    ws.append(["Opening Balance", f"{data['opening_abs']} {data['opening_type']}", "Total Debit", data["total_debit"], "Total Credit", data["total_credit"], "Closing Balance", f"{data['closing_abs']} {data['closing_type']}"])
+    ws.append([])
+    ws.append(["Date", "Voucher #", "Voucher Type", "Particulars", "Narration", "Debit", "Credit", "Balance", "Dr/Cr"])
+    for e in data["entries"]:
+        ws.append([e["date"], e["voucher_number"], e["voucher_type"], e["particulars"], e["narration"], e["debit"], e["credit"], e["balance"], e["balance_type"]])
+
+    out = BytesIO()
+    wb.save(out)
+    safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in data["ledger_name"])[:40]
+    filename = f"Ledger_{safe_name}_{f_date}_to_{t_date}.xlsx"
+    return Response(
+        content=out.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
