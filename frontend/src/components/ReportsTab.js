@@ -458,9 +458,10 @@ export default function ReportsTab() {
                 options={ledgers.map((l) => ({
                   value: l.name,
                   label: l.name,
-                  sublabel: l.parent || "Ledger",
+                  meta: l.parent || "Ledger",
                 }))}
                 placeholder="Type customer, vendor, bank, or expense ledger..."
+                className="w-full border border-border bg-background px-3 py-2 text-sm text-foreground focus:border-foreground focus:outline-none"
               />
             </div>
           </div>

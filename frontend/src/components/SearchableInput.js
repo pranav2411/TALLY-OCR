@@ -9,10 +9,11 @@ import { createPortal } from "react-dom";
 export default function SearchableInput({
   value = "",
   onChange,
+  onSelect,
   options = [],
   placeholder = "Search or type...",
   required = false,
-  className = "",
+  className = "w-full border border-border bg-background px-3 py-2 text-sm text-foreground focus:border-foreground focus:outline-none",
   maxResults = 60,
 }) {
   const inputRef = useRef(null);
@@ -23,7 +24,9 @@ export default function SearchableInput({
   const normalizedOptions = useMemo(
     () =>
       options.map((opt) =>
-        typeof opt === "string" ? { value: opt, label: opt, meta: "" } : { value: opt.value ?? opt.label ?? "", label: opt.label ?? opt.value ?? "", meta: opt.meta ?? "" }
+        typeof opt === "string"
+          ? { value: opt, label: opt, meta: "" }
+          : { value: opt.value ?? opt.label ?? "", label: opt.label ?? opt.value ?? "", meta: opt.meta ?? opt.sublabel ?? "" }
       ),
     [options]
   );
@@ -71,6 +74,7 @@ export default function SearchableInput({
 
   function selectOption(opt) {
     onChange(opt.value);
+    if (onSelect) onSelect(opt);
     setOpen(false);
     setActiveIdx(-1);
   }
