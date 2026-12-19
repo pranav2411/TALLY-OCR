@@ -7,9 +7,14 @@ import SearchableInput from "@/components/SearchableInput";
 export default function ReportsTab() {
   const today = new Date().toISOString().slice(0, 10);
   const monthStart = `${today.slice(0, 7)}-01`;
+  const nowDate = new Date();
+  const fyStartYear = nowDate.getMonth() >= 3 ? nowDate.getFullYear() : nowDate.getFullYear() - 1;
+  const fyStart = `${fyStartYear}-04-01`;
 
   const [fromDate, setFromDate] = useState(monthStart);
   const [toDate, setToDate] = useState(today);
+  const [ledgerFrom, setLedgerFrom] = useState(fyStart);
+  const [ledgerTo, setLedgerTo] = useState(today);
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(false);
   const [gstr2b, setGstr2b] = useState(null);
@@ -40,13 +45,13 @@ export default function ReportsTab() {
       .catch(() => {});
   }, []);
 
-  async function loadLedgerStatement(name = selectedLedger) {
+  async function loadLedgerStatement(name = selectedLedger, f = ledgerFrom, t = ledgerTo) {
     if (!name.trim()) return;
     setLoadingLedger(true);
     setLedgerError("");
     try {
       const res = await apiFetch(
-        `/api/reports/ledger-statement?ledger_name=${encodeURIComponent(name.trim())}&from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`
+        `/api/reports/ledger-statement?ledger_name=${encodeURIComponent(name.trim())}&from_date=${encodeURIComponent(f)}&to_date=${encodeURIComponent(t)}`
       );
       setLedgerData(res);
     } catch (err) {
@@ -120,7 +125,7 @@ export default function ReportsTab() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-16">
       <div className="border border-border bg-surface p-5">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
           <div>
@@ -406,7 +411,7 @@ export default function ReportsTab() {
             <span className="font-mono text-[10px] uppercase tracking-wider text-accent">Party / Account Ledger</span>
             <h3 className="text-base font-semibold text-foreground">Individual Ledger Summary &amp; Statement</h3>
             <p className="font-mono text-xs text-muted">
-              Search any Customer, Vendor, Bank, Cash, or Expense ledger in Tally for {fromDate} to {toDate}.
+              Search any Customer, Vendor, Bank, Cash, or Expense ledger in Tally for {ledgerFrom} to {ledgerTo}.
             </p>
           </div>
           {ledgerData && (
@@ -416,7 +421,7 @@ export default function ReportsTab() {
                 onClick={() => {
                   const base = process.env.NEXT_PUBLIC_API_URL || "";
                   window.open(
-                    `${base}/api/reports/ledger-statement/pdf?ledger_name=${encodeURIComponent(ledgerData.ledger_name)}&from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`,
+                    `${base}/api/reports/ledger-statement/pdf?ledger_name=${encodeURIComponent(ledgerData.ledger_name)}&from_date=${encodeURIComponent(ledgerFrom)}&to_date=${encodeURIComponent(ledgerTo)}`,
                     "_blank"
                   );
                 }}
@@ -429,7 +434,7 @@ export default function ReportsTab() {
                 onClick={() => {
                   const base = process.env.NEXT_PUBLIC_API_URL || "";
                   window.open(
-                    `${base}/api/reports/ledger-statement/excel?ledger_name=${encodeURIComponent(ledgerData.ledger_name)}&from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`,
+                    `${base}/api/reports/ledger-statement/excel?ledger_name=${encodeURIComponent(ledgerData.ledger_name)}&from_date=${encodeURIComponent(ledgerFrom)}&to_date=${encodeURIComponent(ledgerTo)}`,
                     "_blank"
                   );
                 }}
@@ -442,7 +447,7 @@ export default function ReportsTab() {
         </div>
 
         <div className="mt-4 flex flex-wrap items-end gap-3">
-          <div className="flex-1 min-w-[260px]">
+          <div className="flex-1 min-w-[240px]">
             <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">
               Search &amp; Select Tally Ledger ({ledgers.length} loaded)
             </label>
@@ -453,7 +458,7 @@ export default function ReportsTab() {
                 onSelect={(opt) => {
                   const name = opt.value || opt.name || "";
                   setSelectedLedger(name);
-                  loadLedgerStatement(name);
+                  loadLedgerStatement(name, ledgerFrom, ledgerTo);
                 }}
                 options={ledgers.map((l) => ({
                   value: l.name,
@@ -465,9 +470,38 @@ export default function ReportsTab() {
               />
             </div>
           </div>
+          <div>
+            <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">From</label>
+            <input
+              type="date"
+              value={ledgerFrom}
+              onChange={(e) => setLedgerFrom(e.target.value)}
+              className="mt-1 border border-border bg-background px-2.5 py-2 font-mono text-xs text-foreground focus:border-foreground focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">To</label>
+            <input
+              type="date"
+              value={ledgerTo}
+              onChange={(e) => setLedgerTo(e.target.value)}
+              className="mt-1 border border-border bg-background px-2.5 py-2 font-mono text-xs text-foreground focus:border-foreground focus:outline-none"
+            />
+          </div>
           <button
             type="button"
-            onClick={() => loadLedgerStatement()}
+            onClick={() => {
+              setLedgerFrom(fyStart);
+              setLedgerTo(today);
+              if (selectedLedger.trim()) loadLedgerStatement(selectedLedger, fyStart, today);
+            }}
+            className="border border-border bg-background px-2.5 py-2 font-mono text-xs text-foreground hover:border-foreground"
+          >
+            This FY
+          </button>
+          <button
+            type="button"
+            onClick={() => loadLedgerStatement(selectedLedger, ledgerFrom, ledgerTo)}
             disabled={loadingLedger || !selectedLedger.trim()}
             className="inline-flex items-center gap-1.5 bg-foreground px-4 py-2 font-mono text-xs font-medium text-surface hover:bg-accent disabled:opacity-50"
           >
@@ -551,7 +585,7 @@ export default function ReportsTab() {
                   {!ledgerData.entries.length && (
                     <tr>
                       <td colSpan={7} className="py-6 text-center font-mono text-muted">
-                        No transactions for {ledgerData.ledger_name} between {fromDate} and {toDate}.
+                        No transactions for {ledgerData.ledger_name} between {ledgerFrom} and {ledgerTo}.
                       </td>
                     </tr>
                   )}

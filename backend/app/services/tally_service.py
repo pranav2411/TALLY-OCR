@@ -1705,9 +1705,9 @@ def fetch_tally_vouchers(
             )
 
         party_name = clean_xml_text(party_m.group(1)) if party_m else ""
-        ledger_blocks = re.findall(r"<ALLLEDGERENTRIES\.LIST>(.*?)</ALLLEDGERENTRIES\.LIST>", v, re.DOTALL)
+        ledger_blocks = re.findall(r"<ALLLEDGERENTRIES\.LIST\b[^>]*>(.*?)</ALLLEDGERENTRIES\.LIST>", v, re.DOTALL)
         if not ledger_blocks:
-            ledger_blocks = re.findall(r"<LEDGERENTRIES\.LIST>(.*?)</LEDGERENTRIES\.LIST>", v, re.DOTALL)
+            ledger_blocks = re.findall(r"<LEDGERENTRIES\.LIST\b[^>]*>(.*?)</LEDGERENTRIES\.LIST>", v, re.DOTALL)
         cgst = sgst = igst = party_total = round_off = 0.0
         service_items = []
         for lb in ledger_blocks:
@@ -2095,10 +2095,20 @@ def fetch_tally_ledger_statement(
         for tag, key in [("OPENINGBALANCE", "opening_balance"), ("CLOSINGBALANCE", "closing_balance")]:
             bm = re.search(rf"<{tag}[^>]*>([^<]+)</{tag}>", lcontent)
             if bm:
-                try:
-                    info[key] = float(bm.group(1).strip().replace(",", ""))
-                except ValueError:
-                    pass
+                raw_bal = clean_xml_text(bm.group(1)).replace(",", "")
+                is_dr = "dr" in raw_bal.lower()
+                is_cr = "cr" in raw_bal.lower()
+                num_m = re.search(r"-?\d+(?:\.\d+)?", raw_bal)
+                if num_m:
+                    try:
+                        val = float(num_m.group(0))
+                        if is_dr:
+                            val = -abs(val)
+                        elif is_cr:
+                            val = abs(val)
+                        info[key] = val
+                    except ValueError:
+                        pass
 
     # 2. Fetch all vouchers in period and match any voucher touching this ledger
     vch_xml = f"""<ENVELOPE>
@@ -2120,7 +2130,7 @@ def fetch_tally_ledger_statement(
         <TDLMESSAGE>
           <COLLECTION NAME="LedgerVouchers" ISINITIALIZE="Yes">
             <TYPE>Voucher</TYPE>
-            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Reference, Narration, AllLedgerEntries.*</FETCH>
+            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Reference, Narration, AllLedgerEntries.*, LedgerEntries.*</FETCH>
           </COLLECTION>
         </TDLMESSAGE>
       </TDL>
@@ -2141,9 +2151,9 @@ def fetch_tally_ledger_statement(
         if to_date and v_date and v_date > to_date:
             continue
 
-        ledger_blocks = re.findall(r"<ALLLEDGERENTRIES\.LIST>(.*?)</ALLLEDGERENTRIES\.LIST>", v, re.DOTALL)
+        ledger_blocks = re.findall(r"<ALLLEDGERENTRIES\.LIST\b[^>]*>(.*?)</ALLLEDGERENTRIES\.LIST>", v, re.DOTALL)
         if not ledger_blocks:
-            ledger_blocks = re.findall(r"<LEDGERENTRIES\.LIST>(.*?)</LEDGERENTRIES\.LIST>", v, re.DOTALL)
+            ledger_blocks = re.findall(r"<LEDGERENTRIES\.LIST\b[^>]*>(.*?)</LEDGERENTRIES\.LIST>", v, re.DOTALL)
 
         matched_amt = None
         other_ledgers = []
