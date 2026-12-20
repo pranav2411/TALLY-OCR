@@ -26,6 +26,14 @@ export default function ReportsTab() {
   const [loadingLedger, setLoadingLedger] = useState(false);
   const [ledgerError, setLedgerError] = useState("");
 
+  const [stockItems, setStockItems] = useState([]);
+  const [selectedItem, setSelectedItem] = useState("");
+  const [itemFrom, setItemFrom] = useState(fyStart);
+  const [itemTo, setItemTo] = useState(today);
+  const [itemData, setItemData] = useState(null);
+  const [loadingItem, setLoadingItem] = useState(false);
+  const [itemError, setItemError] = useState("");
+
   async function loadReport(f = fromDate, t = toDate) {
     setLoading(true);
     try {
@@ -43,6 +51,9 @@ export default function ReportsTab() {
     apiFetch("/api/tally/ledgers")
       .then((res) => setLedgers(res.ledgers || []))
       .catch(() => {});
+    apiFetch("/api/stock?search=&group=all&low_only=false")
+      .then((res) => setStockItems(res.items || []))
+      .catch(() => {});
   }, []);
 
   async function loadLedgerStatement(name = selectedLedger, f = ledgerFrom, t = ledgerTo) {
@@ -59,6 +70,23 @@ export default function ReportsTab() {
       setLedgerData(null);
     } finally {
       setLoadingLedger(false);
+    }
+  }
+
+  async function loadItemStatement(name = selectedItem, f = itemFrom, t = itemTo) {
+    if (!name.trim()) return;
+    setLoadingItem(true);
+    setItemError("");
+    try {
+      const res = await apiFetch(
+        `/api/reports/item-statement?item_name=${encodeURIComponent(name.trim())}&from_date=${encodeURIComponent(f)}&to_date=${encodeURIComponent(t)}`
+      );
+      setItemData(res);
+    } catch (err) {
+      setItemError(err.message);
+      setItemData(null);
+    } finally {
+      setLoadingItem(false);
     }
   }
 
@@ -586,6 +614,231 @@ export default function ReportsTab() {
                     <tr>
                       <td colSpan={7} className="py-6 text-center font-mono text-muted">
                         No transactions for {ledgerData.ledger_name} between {ledgerFrom} and {ledgerTo}.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Individual Stock Item Movement & History Report */}
+      <div className="border border-border bg-surface p-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-3">
+          <div>
+            <span className="font-mono text-[10px] uppercase tracking-wider text-accent">Inventory / Stock Item</span>
+            <h3 className="text-base font-semibold text-foreground">Individual Stock Item Movement &amp; History Report</h3>
+            <p className="font-mono text-xs text-muted">
+              Track when an item was stocked in (purchased), sold to whom, qty, rate, and running balance for {itemFrom} to {itemTo}.
+            </p>
+          </div>
+          {itemData && (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const base = process.env.NEXT_PUBLIC_API_URL || "";
+                  window.open(
+                    `${base}/api/reports/item-statement/pdf?item_name=${encodeURIComponent(itemData.item_name)}&from_date=${encodeURIComponent(itemFrom)}&to_date=${encodeURIComponent(itemTo)}`,
+                    "_blank"
+                  );
+                }}
+                className="inline-flex items-center gap-1.5 bg-foreground px-3 py-1.5 font-mono text-xs font-medium text-surface hover:bg-accent"
+              >
+                <Download className="h-3.5 w-3.5" /> ITEM PDF
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const base = process.env.NEXT_PUBLIC_API_URL || "";
+                  window.open(
+                    `${base}/api/reports/item-statement/excel?item_name=${encodeURIComponent(itemData.item_name)}&from_date=${encodeURIComponent(itemFrom)}&to_date=${encodeURIComponent(itemTo)}`,
+                    "_blank"
+                  );
+                }}
+                className="inline-flex items-center gap-1.5 border border-foreground bg-surface px-3 py-1.5 font-mono text-xs font-medium text-foreground hover:bg-foreground hover:text-surface"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5" /> ITEM EXCEL
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-end gap-3">
+          <div className="flex-1 min-w-[240px]">
+            <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">
+              Search &amp; Select Stock Item ({stockItems.length} loaded)
+            </label>
+            <div className="mt-1">
+              <SearchableInput
+                value={selectedItem}
+                onChange={(val) => setSelectedItem(val)}
+                onSelect={(opt) => {
+                  const name = opt.value || opt.name || "";
+                  setSelectedItem(name);
+                  loadItemStatement(name, itemFrom, itemTo);
+                }}
+                options={stockItems.map((it) => ({
+                  value: it.name,
+                  label: it.name,
+                  meta: `${it.stock_group || "Stock"} · ${it.current_qty ?? 0} ${it.unit || "pcs"}`,
+                }))}
+                placeholder="Type stock item name..."
+                className="w-full border border-border bg-background px-3 py-2 text-sm text-foreground focus:border-foreground focus:outline-none"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">From</label>
+            <input
+              type="date"
+              value={itemFrom}
+              onChange={(e) => setItemFrom(e.target.value)}
+              className="mt-1 border border-border bg-background px-2.5 py-2 font-mono text-xs text-foreground focus:border-foreground focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">To</label>
+            <input
+              type="date"
+              value={itemTo}
+              onChange={(e) => setItemTo(e.target.value)}
+              className="mt-1 border border-border bg-background px-2.5 py-2 font-mono text-xs text-foreground focus:border-foreground focus:outline-none"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setItemFrom(fyStart);
+              setItemTo(today);
+              if (selectedItem.trim()) loadItemStatement(selectedItem, fyStart, today);
+            }}
+            className="border border-border bg-background px-2.5 py-2 font-mono text-xs text-foreground hover:border-foreground"
+          >
+            This FY
+          </button>
+          <button
+            type="button"
+            onClick={() => loadItemStatement(selectedItem, itemFrom, itemTo)}
+            disabled={loadingItem || !selectedItem.trim()}
+            className="inline-flex items-center gap-1.5 bg-foreground px-4 py-2 font-mono text-xs font-medium text-surface hover:bg-accent disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loadingItem ? "animate-spin" : ""}`} />
+            {loadingItem ? "LOADING..." : "FETCH ITEM REPORT"}
+          </button>
+        </div>
+
+        {itemError && (
+          <div className="mt-3 border border-accent/40 bg-accent/5 px-3 py-2 font-mono text-xs text-accent">
+            {itemError}
+          </div>
+        )}
+
+        {itemData && (
+          <div className="mt-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border border-border bg-background px-3 py-2 font-mono text-xs">
+              <div>
+                <strong className="text-foreground">{itemData.item_name}</strong>
+                {itemData.parent && <span className="text-muted"> · {itemData.parent}</span>}
+                {itemData.category && <span className="text-muted"> · {itemData.category}</span>}
+                <span className="text-muted"> · Unit: {itemData.unit}</span>
+              </div>
+              <span className="text-muted">{itemData.entries.length} movement(s)</span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              <div className="border border-border bg-background p-3">
+                <div className="font-mono text-[10px] uppercase text-muted">Opening Stock</div>
+                <div className="mt-1 text-base font-bold text-foreground">
+                  {itemData.opening_qty} {itemData.unit}
+                </div>
+                {itemData.opening_value > 0 && (
+                  <div className="font-mono text-[10px] text-muted">{formatINR(itemData.opening_value)}</div>
+                )}
+              </div>
+              <div className="border border-border bg-background p-3">
+                <div className="font-mono text-[10px] uppercase text-emerald-700">Stocked In (Purchase)</div>
+                <div className="mt-1 text-base font-bold text-emerald-700">
+                  +{itemData.total_inward_qty} {itemData.unit}
+                </div>
+                <div className="font-mono text-[10px] text-muted">{formatINR(itemData.total_inward_value)}</div>
+              </div>
+              <div className="border border-border bg-background p-3">
+                <div className="font-mono text-[10px] uppercase text-accent">Sold / Outward</div>
+                <div className="mt-1 text-base font-bold text-accent">
+                  -{itemData.total_outward_qty} {itemData.unit}
+                </div>
+                <div className="font-mono text-[10px] text-muted">{formatINR(itemData.total_outward_value)}</div>
+              </div>
+              <div className="border border-accent bg-accent/5 p-3">
+                <div className="font-mono text-[10px] uppercase text-accent">Closing Balance</div>
+                <div className="mt-1 text-base font-bold text-accent">
+                  {itemData.closing_qty} {itemData.unit}
+                </div>
+                {itemData.tally_closing_value > 0 && (
+                  <div className="font-mono text-[10px] text-muted">Tally Val: {formatINR(itemData.tally_closing_value)}</div>
+                )}
+              </div>
+            </div>
+
+            <div className="overflow-x-auto border border-border">
+              <table className="w-full text-xs">
+                <thead className="border-b border-border bg-background font-mono text-[10px] uppercase text-muted">
+                  <tr>
+                    <th className="px-2.5 py-2 text-left">Date</th>
+                    <th className="px-2.5 py-2 text-left">Voucher #</th>
+                    <th className="px-2.5 py-2 text-left">Type</th>
+                    <th className="px-2.5 py-2 text-left">Party (Supplier / Customer)</th>
+                    <th className="px-2.5 py-2 text-right">In Qty</th>
+                    <th className="px-2.5 py-2 text-right">In Rate / Amt</th>
+                    <th className="px-2.5 py-2 text-right">Out Qty</th>
+                    <th className="px-2.5 py-2 text-right">Out Rate / Amt</th>
+                    <th className="px-2.5 py-2 text-right">Balance</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/50">
+                  {itemData.entries.map((e, idx) => (
+                    <tr key={idx} className="hover:bg-background">
+                      <td className="px-2.5 py-1.5 font-mono text-muted">{e.date}</td>
+                      <td className="px-2.5 py-1.5 font-mono font-semibold">{e.voucher_number || "-"}</td>
+                      <td className="px-2.5 py-1.5 font-mono text-[11px]">{e.voucher_type}</td>
+                      <td className="px-2.5 py-1.5">
+                        <div className="font-medium text-foreground">{e.party_name}</div>
+                        {e.narration && <div className="text-[10px] text-muted">{e.narration}</div>}
+                      </td>
+                      <td className="px-2.5 py-1.5 text-right font-mono text-emerald-700">
+                        {e.inward_qty ? `+${e.inward_qty}` : "-"}
+                      </td>
+                      <td className="px-2.5 py-1.5 text-right font-mono">
+                        {e.inward_amount ? (
+                          <div>
+                            <div>{formatINR(e.inward_amount)}</div>
+                            <div className="text-[10px] text-muted">@ {formatINR(e.inward_rate)}</div>
+                          </div>
+                        ) : "-"}
+                      </td>
+                      <td className="px-2.5 py-1.5 text-right font-mono text-accent">
+                        {e.outward_qty ? `-${e.outward_qty}` : "-"}
+                      </td>
+                      <td className="px-2.5 py-1.5 text-right font-mono">
+                        {e.outward_amount ? (
+                          <div>
+                            <div>{formatINR(e.outward_amount)}</div>
+                            <div className="text-[10px] text-muted">@ {formatINR(e.outward_rate)}</div>
+                          </div>
+                        ) : "-"}
+                      </td>
+                      <td className="px-2.5 py-1.5 text-right font-mono font-semibold">
+                        {e.balance_qty} {itemData.unit}
+                      </td>
+                    </tr>
+                  ))}
+                  {!itemData.entries.length && (
+                    <tr>
+                      <td colSpan={9} className="py-6 text-center font-mono text-muted">
+                        No movements for {itemData.item_name} between {itemFrom} and {itemTo}.
                       </td>
                     </tr>
                   )}

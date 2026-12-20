@@ -666,3 +666,146 @@ def download_ledger_statement_excel(
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+@router.get("/item-statement")
+def get_item_statement(
+    item_name: str,
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+):
+    from app.services.tally_service import fetch_tally_item_statement
+
+    today = datetime.now().strftime("%Y-%m-%d")
+    f_date = from_date or f"{today[:7]}-01"
+    t_date = to_date or today
+    try:
+        return fetch_tally_item_statement(item_name, from_date=f_date, to_date=t_date)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Could not fetch stock item report from Tally: {e}")
+
+
+@router.get("/item-statement/pdf")
+def download_item_statement_pdf(
+    item_name: str,
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+):
+    from app.services.tally_service import fetch_tally_item_statement
+
+    today = datetime.now().strftime("%Y-%m-%d")
+    f_date = from_date or f"{today[:7]}-01"
+    t_date = to_date or today
+    try:
+        data = fetch_tally_item_statement(item_name, from_date=f_date, to_date=t_date)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Could not fetch stock item report from Tally: {e}")
+
+    unit = data.get("unit") or "pcs"
+    buf = BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=10 * mm, rightMargin=10 * mm, topMargin=12 * mm, bottomMargin=12 * mm)
+    styles = getSampleStyleSheet()
+    elements = [
+        Paragraph(f"<b>Stock Item Movement Report: {data['item_name']}</b>", styles["Title"]),
+        Paragraph(
+            f"Company: <b>{data['company']}</b> | Group: {data['parent'] or '-'} | Unit: {unit} | Period: <b>{f_date}</b> to <b>{t_date}</b>",
+            styles["Normal"],
+        ),
+        Spacer(1, 8),
+        Paragraph(
+            f"Opening: <b>{data['opening_qty']:g} {unit}</b> | "
+            f"Inward (Stocked In): <b>{data['total_inward_qty']:g} {unit}</b> (INR {data['total_inward_value']:,.2f}) | "
+            f"Outward (Sold): <b>{data['total_outward_qty']:g} {unit}</b> (INR {data['total_outward_value']:,.2f}) | "
+            f"Closing: <b>{data['closing_qty']:g} {unit}</b>",
+            styles["Normal"],
+        ),
+        Spacer(1, 10),
+    ]
+
+    rows = [["Date", "Voucher #", "Type", "Party (Supplier/Customer)", "In Qty", "In Amt", "Out Qty", "Out Amt", "Bal Qty"]]
+    for e in data["entries"]:
+        rows.append(
+            [
+                e["date"],
+                e["voucher_number"],
+                e["voucher_type"][:12],
+                e["party_name"][:24],
+                f"{e['inward_qty']:g}" if e["inward_qty"] else "-",
+                f"{e['inward_amount']:,.2f}" if e["inward_amount"] else "-",
+                f"{e['outward_qty']:g}" if e["outward_qty"] else "-",
+                f"{e['outward_amount']:,.2f}" if e["outward_amount"] else "-",
+                f"{e['balance_qty']:g}",
+            ]
+        )
+    if len(rows) == 1:
+        rows.append(["-", "-", "-", "No item movements in this period", "-", "-", "-", "-", "-"])
+
+    t = Table(rows, colWidths=[19 * mm, 21 * mm, 20 * mm, 42 * mm, 14 * mm, 20 * mm, 14 * mm, 20 * mm, 16 * mm])
+    t.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0a0a0a")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTSIZE", (0, 0), (-1, -1), 7),
+                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#d4d4d4")),
+                ("ALIGN", (4, 1), (-1, -1), "RIGHT"),
+                ("PADDING", (0, 0), (-1, -1), 3.5),
+            ]
+        )
+    )
+    elements.append(t)
+    doc.build(elements)
+
+    safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in data["item_name"])[:40]
+    filename = f"Item_{safe_name}_{f_date}_to_{t_date}.pdf"
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/item-statement/excel")
+def download_item_statement_excel(
+    item_name: str,
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+):
+    from openpyxl import Workbook
+    from app.services.tally_service import fetch_tally_item_statement
+
+    today = datetime.now().strftime("%Y-%m-%d")
+    f_date = from_date or f"{today[:7]}-01"
+    t_date = to_date or today
+    try:
+        data = fetch_tally_item_statement(item_name, from_date=f_date, to_date=t_date)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Could not fetch stock item report from Tally: {e}")
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Item Movement"
+    ws.append(["Stock Item Report", data["item_name"], "Unit", data["unit"]])
+    ws.append(["Company", data["company"], "Group", data["parent"], "Period", f"{f_date} to {t_date}"])
+    ws.append(["Opening Qty", data["opening_qty"], "Total Inward Qty", data["total_inward_qty"], "Total Inward Value", data["total_inward_value"], "Total Outward Qty", data["total_outward_qty"], "Total Outward Value", data["total_outward_value"], "Closing Qty", data["closing_qty"]])
+    ws.append([])
+    ws.append(["Date", "Voucher #", "Voucher Type", "Party (Supplier/Customer)", "Reference", "Narration", "Inward Qty", "Inward Rate", "Inward Amount", "Outward Qty", "Outward Rate", "Outward Amount", "Balance Qty"])
+    for e in data["entries"]:
+        ws.append([
+            e["date"], e["voucher_number"], e["voucher_type"], e["party_name"],
+            e["reference"], e["narration"],
+            e["inward_qty"], e["inward_rate"], e["inward_amount"],
+            e["outward_qty"], e["outward_rate"], e["outward_amount"],
+            e["balance_qty"],
+        ])
+
+    out = BytesIO()
+    wb.save(out)
+    safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in data["item_name"])[:40]
+    filename = f"Item_{safe_name}_{f_date}_to_{t_date}.xlsx"
+    return Response(
+        content=out.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

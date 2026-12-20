@@ -2229,3 +2229,248 @@ def fetch_tally_ledger_statement(
         "closing_type": "Dr" if running < 0 else "Cr",
         "entries": entries,
     }
+
+
+def fetch_tally_item_statement(
+    item_name: str,
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+) -> dict:
+    """
+    Fetches an individual Tally stock item's master details (Opening/Closing Qty & Value,
+    Group, Unit) and all inward (stocked in / purchased) & outward (sold / consumed)
+    voucher movements within [from_date, to_date], including party name, qty, rate, and amount.
+    """
+    _, company_name, _, _ = get_runtime_tally_config()
+    target = (item_name or "").strip()
+    if not target:
+        raise ValueError("Stock item name is required.")
+
+    sv_from = _iso_to_tally_date(from_date) or "20200401"
+    sv_to = _iso_to_tally_date(to_date) or "20300331"
+
+    item_xml = f"""<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Collection</TYPE>
+    <ID>SingleStockItemInfo</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      <STATICVARIABLES>
+        <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+        <SVCURRENTCOMPANY>{xml_escape(company_name)}</SVCURRENTCOMPANY>
+        <SVFROMDATE>{sv_from}</SVFROMDATE>
+        <SVTODATE>{sv_to}</SVTODATE>
+      </STATICVARIABLES>
+      <TDL>
+        <TDLMESSAGE>
+          <COLLECTION NAME="SingleStockItemInfo" ISINITIALIZE="Yes">
+            <TYPE>StockItem</TYPE>
+            <FILTERS>ExactStockItem</FILTERS>
+            <FETCH>Name, Parent, Category, BaseUnits, OpeningBalance, OpeningValue, ClosingBalance, ClosingValue</FETCH>
+          </COLLECTION>
+          <SYSTEM TYPE="Formulae" NAME="ExactStockItem">$Name = "{xml_escape(target)}"</SYSTEM>
+        </TDLMESSAGE>
+      </TDL>
+    </DESC>
+  </BODY>
+</ENVELOPE>"""
+
+    raw_i = send_tally_request(item_xml, timeout=15)
+    i_blocks = re.findall(r'<STOCKITEM NAME="([^"]+)"[^>]*>(.*?)</STOCKITEM>', raw_i, re.DOTALL)
+    info = {
+        "item_name": target,
+        "parent": "",
+        "category": "",
+        "unit": "pcs",
+        "opening_qty": 0.0,
+        "opening_value": 0.0,
+        "tally_closing_qty": 0.0,
+        "tally_closing_value": 0.0,
+    }
+    if i_blocks:
+        iname, icontent = i_blocks[0]
+        info["item_name"] = clean_xml_text(iname)
+        p_m = re.search(r"<PARENT[^>]*>([^<]+)</PARENT>", icontent)
+        if p_m:
+            info["parent"] = clean_xml_text(p_m.group(1))
+        c_m = re.search(r"<CATEGORY[^>]*>([^<]+)</CATEGORY>", icontent)
+        if c_m:
+            raw_cat = clean_xml_text(c_m.group(1))
+            if raw_cat and "not applicable" not in raw_cat.lower() and "&#4;" not in raw_cat:
+                info["category"] = raw_cat
+        u_m = re.search(r"<BASEUNITS[^>]*>([^<]+)</BASEUNITS>", icontent)
+        if u_m:
+            info["unit"] = clean_xml_text(u_m.group(1)) or "pcs"
+        ob_m = re.search(r"<OPENINGBALANCE[^>]*>([^<]+)</OPENINGBALANCE>", icontent)
+        if ob_m:
+            q, u = parse_qty_and_unit(ob_m.group(1), info["unit"])
+            info["opening_qty"] = round(q, 4)
+            if u:
+                info["unit"] = u
+        cb_m = re.search(r"<CLOSINGBALANCE[^>]*>([^<]+)</CLOSINGBALANCE>", icontent)
+        if cb_m:
+            q, _ = parse_qty_and_unit(cb_m.group(1), info["unit"])
+            info["tally_closing_qty"] = round(q, 4)
+        ov_m = re.search(r"<OPENINGVALUE[^>]*>([^<]+)</OPENINGVALUE>", icontent)
+        if ov_m:
+            info["opening_value"] = round(abs(_safe_float(ov_m.group(1))), 2)
+        cv_m = re.search(r"<CLOSINGVALUE[^>]*>([^<]+)</CLOSINGVALUE>", icontent)
+        if cv_m:
+            info["tally_closing_value"] = round(abs(_safe_float(cv_m.group(1))), 2)
+
+    vch_xml = f"""<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Collection</TYPE>
+    <ID>ItemVouchers</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      <STATICVARIABLES>
+        <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+        <SVCURRENTCOMPANY>{xml_escape(company_name)}</SVCURRENTCOMPANY>
+        <SVFROMDATE>{sv_from}</SVFROMDATE>
+        <SVTODATE>{sv_to}</SVTODATE>
+      </STATICVARIABLES>
+      <TDL>
+        <TDLMESSAGE>
+          <COLLECTION NAME="ItemVouchers" ISINITIALIZE="Yes">
+            <TYPE>Voucher</TYPE>
+            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Reference, Narration, AllInventoryEntries.*, InventoryEntries.*, InventoryEntriesIn.*, InventoryEntriesOut.*</FETCH>
+          </COLLECTION>
+        </TDLMESSAGE>
+      </TDL>
+    </DESC>
+  </BODY>
+</ENVELOPE>"""
+
+    raw_v = send_tally_request(vch_xml, timeout=45)
+    vouchers = re.findall(r"<VOUCHER\b[^>]*>(.*?)</VOUCHER>", raw_v, re.DOTALL)
+    target_low = info["item_name"].lower()
+    entries = []
+
+    for v in vouchers:
+        date_m = re.search(r"<DATE[^>]*>([^<]+)</DATE>", v)
+        v_date = _tally_date_to_iso(clean_xml_text(date_m.group(1)) if date_m else "")
+        if from_date and v_date and v_date < from_date:
+            continue
+        if to_date and v_date and v_date > to_date:
+            continue
+
+        v_num_m = re.search(r"<VOUCHERNUMBER[^>]*>([^<]+)</VOUCHERNUMBER>", v)
+        vtype_m = re.search(r"<VOUCHERTYPENAME[^>]*>([^<]+)</VOUCHERTYPENAME>", v)
+        party_m = re.search(r"<PARTYLEDGERNAME[^>]*>([^<]+)</PARTYLEDGERNAME>", v)
+        ref_m = re.search(r"<REFERENCE[^>]*>([^<]+)</REFERENCE>", v)
+        narr_m = re.search(r"<NARRATION[^>]*>([^<]+)</NARRATION>", v)
+
+        v_type = clean_xml_text(vtype_m.group(1)) if vtype_m else ""
+        v_type_low = v_type.lower()
+        party_name = clean_xml_text(party_m.group(1)) if party_m else ""
+        if not party_name:
+            party_name = "Stock Journal / Internal"
+
+        inv_in_blocks = re.findall(r"<INVENTORYENTRIESIN\.LIST\b[^>]*>(.*?)</INVENTORYENTRIESIN\.LIST>", v, re.DOTALL)
+        inv_out_blocks = re.findall(r"<INVENTORYENTRIESOUT\.LIST\b[^>]*>(.*?)</INVENTORYENTRIESOUT\.LIST>", v, re.DOTALL)
+        inv_all_blocks = re.findall(r"<(?:ALL)?INVENTORYENTRIES\.LIST\b[^>]*>(.*?)</(?:ALL)?INVENTORYENTRIES\.LIST>", v, re.DOTALL)
+
+        tagged_blocks = (
+            [(b, "in") for b in inv_in_blocks]
+            + [(b, "out") for b in inv_out_blocks]
+            + [(b, "auto") for b in inv_all_blocks]
+        )
+
+        for ib, direction_hint in tagged_blocks:
+            it_m = re.search(r"<STOCKITEMNAME[^>]*>([^<]+)</STOCKITEMNAME>", ib)
+            if not it_m:
+                continue
+            if clean_xml_text(it_m.group(1)).lower() != target_low:
+                continue
+
+            qty_m = re.search(r"<ACTUALQTY[^>]*>([^<]+)</ACTUALQTY>", ib) or re.search(r"<BILLEDQTY[^>]*>([^<]+)</BILLEDQTY>", ib)
+            rate_m = re.search(r"<RATE[^>]*>([^<]+)</RATE>", ib)
+            amt_m = re.search(r"<AMOUNT[^>]*>([^<]+)</AMOUNT>", ib)
+            deemed_m = re.search(r"<ISDEEMEDPOSITIVE[^>]*>([^<]+)</ISDEEMEDPOSITIVE>", ib)
+
+            qty, _ = parse_qty_and_unit(qty_m.group(1) if qty_m else "0", info["unit"])
+            qty = abs(qty)
+            rate = 0.0
+            if rate_m:
+                rm = re.search(r"([-+]?\d*\.?\d+)", rate_m.group(1).strip().replace(",", ""))
+                if rm:
+                    try:
+                        rate = abs(float(rm.group(1)))
+                    except ValueError:
+                        rate = 0.0
+            raw_amt = 0.0
+            if amt_m:
+                try:
+                    raw_amt = float(amt_m.group(1).strip().replace(",", ""))
+                except ValueError:
+                    raw_amt = 0.0
+            abs_amt = round(abs(raw_amt), 2)
+            if rate == 0 and qty > 0 and abs_amt > 0:
+                rate = round(abs_amt / qty, 2)
+
+            if direction_hint == "in":
+                is_inward = True
+            elif direction_hint == "out":
+                is_inward = False
+            elif deemed_m:
+                is_inward = deemed_m.group(1).strip().lower() == "yes"
+            elif any(k in v_type_low for k in ("purchase", "receipt", "credit note", "inward", "mfg")):
+                is_inward = True
+            elif any(k in v_type_low for k in ("sales", "delivery", "debit note", "outward")):
+                is_inward = False
+            else:
+                is_inward = raw_amt < 0
+
+            entries.append(
+                {
+                    "date": v_date,
+                    "voucher_number": clean_xml_text(v_num_m.group(1)) if v_num_m else "",
+                    "voucher_type": v_type,
+                    "party_name": party_name,
+                    "reference": clean_xml_text(ref_m.group(1)) if ref_m else "",
+                    "narration": clean_xml_text(narr_m.group(1)) if narr_m else "",
+                    "direction": "IN" if is_inward else "OUT",
+                    "inward_qty": round(qty, 4) if is_inward else 0.0,
+                    "inward_rate": round(rate, 2) if is_inward else 0.0,
+                    "inward_amount": abs_amt if is_inward else 0.0,
+                    "outward_qty": round(qty, 4) if not is_inward else 0.0,
+                    "outward_rate": round(rate, 2) if not is_inward else 0.0,
+                    "outward_amount": abs_amt if not is_inward else 0.0,
+                }
+            )
+
+    entries.sort(key=lambda x: (x["date"], x["voucher_number"]))
+
+    running_qty = float(info["opening_qty"] or 0.0)
+    total_inward_qty = 0.0
+    total_inward_value = 0.0
+    total_outward_qty = 0.0
+    total_outward_value = 0.0
+
+    for e in entries:
+        total_inward_qty += e["inward_qty"]
+        total_inward_value += e["inward_amount"]
+        total_outward_qty += e["outward_qty"]
+        total_outward_value += e["outward_amount"]
+        running_qty = round(running_qty + e["inward_qty"] - e["outward_qty"], 4)
+        e["balance_qty"] = running_qty
+
+    return {
+        **info,
+        "company": company_name,
+        "from_date": from_date or "",
+        "to_date": to_date or "",
+        "total_inward_qty": round(total_inward_qty, 4),
+        "total_inward_value": round(total_inward_value, 2),
+        "total_outward_qty": round(total_outward_qty, 4),
+        "total_outward_value": round(total_outward_value, 2),
+        "closing_qty": round(running_qty, 4),
+        "entries": entries,
+    }
