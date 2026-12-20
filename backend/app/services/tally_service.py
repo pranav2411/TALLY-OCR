@@ -2217,12 +2217,20 @@ def fetch_tally_ledger_statement(
 
     entries.sort(key=lambda x: (x["date"], x["voucher_number"]))
 
-    running = float(info["opening_balance"] or 0.0)
-    total_debit = 0.0
-    total_credit = 0.0
+    total_debit = round(sum(e["debit"] for e in entries), 2)
+    total_credit = round(sum(e["credit"] for e in entries), 2)
+
+    # Tally's CLOSINGBALANCE for the requested SVFROMDATE..SVTODATE is authoritative;
+    # deriving opening from closing + debit - credit avoids Tally returning closing in OPENINGBALANCE.
+    has_closing = l_blocks and bool(re.search(r"<CLOSINGBALANCE[^>]*>", l_blocks[0][1]))
+    if has_closing:
+        opening_val = round(float(info["closing_balance"] or 0.0) + total_debit - total_credit, 2)
+    else:
+        opening_val = float(info["opening_balance"] or 0.0)
+    info["opening_balance"] = opening_val
+
+    running = opening_val
     for e in entries:
-        total_debit += e["debit"]
-        total_credit += e["credit"]
         # Tally convention: Dr is negative, Cr is positive
         running = round(running - e["debit"] + e["credit"], 2)
         e["balance"] = round(abs(running), 2)
@@ -2233,10 +2241,10 @@ def fetch_tally_ledger_statement(
         "company": company_name,
         "from_date": from_date or "",
         "to_date": to_date or "",
-        "total_debit": round(total_debit, 2),
-        "total_credit": round(total_credit, 2),
-        "opening_abs": round(abs(info["opening_balance"]), 2),
-        "opening_type": "Dr" if info["opening_balance"] < 0 else "Cr",
+        "total_debit": total_debit,
+        "total_credit": total_credit,
+        "opening_abs": round(abs(opening_val), 2),
+        "opening_type": "Dr" if opening_val < 0 else "Cr",
         "closing_abs": round(abs(running), 2),
         "closing_type": "Dr" if running < 0 else "Cr",
         "entries": entries,
@@ -2333,20 +2341,7 @@ def fetch_tally_item_statement(
         if cv_m:
             info["tally_closing_value"] = round(abs(_safe_float(cv_m.group(1))), 2)
 
-    def _build_item_vch_xml(use_child_of: bool) -> str:
-        col_body = (
-            f"""          <COLLECTION NAME="ItemVouchers" ISINITIALIZE="Yes">
-            <TYPE>Vouchers : StockItem</TYPE>
-            <CHILDOF>{xml_escape(info["item_name"])}</CHILDOF>
-            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Reference, Narration, AllInventoryEntries.*, InventoryEntries.*, InventoryEntriesIn.*, InventoryEntriesOut.*</FETCH>
-          </COLLECTION>"""
-            if use_child_of
-            else """          <COLLECTION NAME="ItemVouchers" ISINITIALIZE="Yes">
-            <TYPE>Voucher</TYPE>
-            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Reference, Narration, AllInventoryEntries.*, InventoryEntries.*, InventoryEntriesIn.*, InventoryEntriesOut.*</FETCH>
-          </COLLECTION>"""
-        )
-        return f"""<ENVELOPE>
+    vch_xml = f"""<ENVELOPE>
   <HEADER>
     <VERSION>1</VERSION>
     <TALLYREQUEST>Export</TALLYREQUEST>
@@ -2363,16 +2358,17 @@ def fetch_tally_item_statement(
       </STATICVARIABLES>
       <TDL>
         <TDLMESSAGE>
-{col_body}
+          <COLLECTION NAME="ItemVouchers" ISINITIALIZE="Yes">
+            <TYPE>Voucher</TYPE>
+            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Reference, Narration, AllInventoryEntries.*</FETCH>
+          </COLLECTION>
         </TDLMESSAGE>
       </TDL>
     </DESC>
   </BODY>
 </ENVELOPE>"""
 
-    raw_v = send_tally_request(_build_item_vch_xml(True), timeout=30)
-    if "<LINEERROR>" in raw_v:
-        raw_v = send_tally_request(_build_item_vch_xml(False), timeout=90)
+    raw_v = send_tally_request(vch_xml, timeout=60)
     vouchers = re.findall(r"<VOUCHER\b[^>]*>(.*?)</VOUCHER>", raw_v, re.DOTALL)
     logger.info(
         "Item statement '%s' (%s..%s): item_blocks=%d open_qty=%s raw_vouchers=%d",
