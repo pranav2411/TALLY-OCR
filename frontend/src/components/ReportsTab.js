@@ -476,9 +476,24 @@ export default function ReportsTab() {
 
         <div className="mt-4 flex flex-wrap items-end gap-3">
           <div className="flex-1 min-w-[240px]">
-            <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">
-              Search &amp; Select Tally Ledger ({ledgers.length} loaded)
-            </label>
+            <div className="flex items-center justify-between">
+              <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">
+                Search &amp; Select Tally Ledger ({ledgers.length} loaded)
+              </label>
+              {ledgers.length === 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    apiFetch("/api/tally/ledgers")
+                      .then((res) => setLedgers(res.ledgers || []))
+                      .catch(() => {});
+                  }}
+                  className="font-mono text-[10px] uppercase text-accent underline hover:text-foreground"
+                >
+                  Reload Ledgers
+                </button>
+              )}
+            </div>
             <div className="mt-1">
               <SearchableInput
                 value={selectedLedger}

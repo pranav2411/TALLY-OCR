@@ -2110,8 +2110,21 @@ def fetch_tally_ledger_statement(
                     except ValueError:
                         pass
 
-    # 2. Fetch all vouchers in period and match any voucher touching this ledger
-    vch_xml = f"""<ENVELOPE>
+    # 2. Fetch vouchers for this exact ledger using Tally's native Vouchers : Ledger collection (instant)
+    def _build_ledger_vch_xml(use_child_of: bool) -> str:
+        col_body = (
+            f"""          <COLLECTION NAME="LedgerVouchers" ISINITIALIZE="Yes">
+            <TYPE>Vouchers : Ledger</TYPE>
+            <CHILDOF>{xml_escape(info["ledger_name"])}</CHILDOF>
+            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Reference, Narration, AllInventoryEntries.*, AllLedgerEntries.*, LedgerEntries.*</FETCH>
+          </COLLECTION>"""
+            if use_child_of
+            else """          <COLLECTION NAME="LedgerVouchers" ISINITIALIZE="Yes">
+            <TYPE>Voucher</TYPE>
+            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Reference, Narration, AllInventoryEntries.*, AllLedgerEntries.*, LedgerEntries.*</FETCH>
+          </COLLECTION>"""
+        )
+        return f"""<ENVELOPE>
   <HEADER>
     <VERSION>1</VERSION>
     <TALLYREQUEST>Export</TALLYREQUEST>
@@ -2128,17 +2141,16 @@ def fetch_tally_ledger_statement(
       </STATICVARIABLES>
       <TDL>
         <TDLMESSAGE>
-          <COLLECTION NAME="LedgerVouchers" ISINITIALIZE="Yes">
-            <TYPE>Voucher</TYPE>
-            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Reference, Narration, AllInventoryEntries.*, AllLedgerEntries.*, LedgerEntries.*</FETCH>
-          </COLLECTION>
+{col_body}
         </TDLMESSAGE>
       </TDL>
     </DESC>
   </BODY>
 </ENVELOPE>"""
 
-    raw_v = send_tally_request(vch_xml, timeout=45)
+    raw_v = send_tally_request(_build_ledger_vch_xml(True), timeout=30)
+    if "<LINEERROR>" in raw_v:
+        raw_v = send_tally_request(_build_ledger_vch_xml(False), timeout=90)
     vouchers = re.findall(r"<VOUCHER\b[^>]*>(.*?)</VOUCHER>", raw_v, re.DOTALL)
     logger.info(
         "Ledger statement '%s' (%s..%s): ledger_blocks=%d open=%s close=%s raw_vouchers=%d",
@@ -2321,7 +2333,20 @@ def fetch_tally_item_statement(
         if cv_m:
             info["tally_closing_value"] = round(abs(_safe_float(cv_m.group(1))), 2)
 
-    vch_xml = f"""<ENVELOPE>
+    def _build_item_vch_xml(use_child_of: bool) -> str:
+        col_body = (
+            f"""          <COLLECTION NAME="ItemVouchers" ISINITIALIZE="Yes">
+            <TYPE>Vouchers : StockItem</TYPE>
+            <CHILDOF>{xml_escape(info["item_name"])}</CHILDOF>
+            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Reference, Narration, AllInventoryEntries.*, InventoryEntries.*, InventoryEntriesIn.*, InventoryEntriesOut.*</FETCH>
+          </COLLECTION>"""
+            if use_child_of
+            else """          <COLLECTION NAME="ItemVouchers" ISINITIALIZE="Yes">
+            <TYPE>Voucher</TYPE>
+            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Reference, Narration, AllInventoryEntries.*, InventoryEntries.*, InventoryEntriesIn.*, InventoryEntriesOut.*</FETCH>
+          </COLLECTION>"""
+        )
+        return f"""<ENVELOPE>
   <HEADER>
     <VERSION>1</VERSION>
     <TALLYREQUEST>Export</TALLYREQUEST>
@@ -2338,18 +2363,21 @@ def fetch_tally_item_statement(
       </STATICVARIABLES>
       <TDL>
         <TDLMESSAGE>
-          <COLLECTION NAME="ItemVouchers" ISINITIALIZE="Yes">
-            <TYPE>Voucher</TYPE>
-            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Reference, Narration, AllInventoryEntries.*, InventoryEntries.*, InventoryEntriesIn.*, InventoryEntriesOut.*</FETCH>
-          </COLLECTION>
+{col_body}
         </TDLMESSAGE>
       </TDL>
     </DESC>
   </BODY>
 </ENVELOPE>"""
 
-    raw_v = send_tally_request(vch_xml, timeout=45)
+    raw_v = send_tally_request(_build_item_vch_xml(True), timeout=30)
+    if "<LINEERROR>" in raw_v:
+        raw_v = send_tally_request(_build_item_vch_xml(False), timeout=90)
     vouchers = re.findall(r"<VOUCHER\b[^>]*>(.*?)</VOUCHER>", raw_v, re.DOTALL)
+    logger.info(
+        "Item statement '%s' (%s..%s): item_blocks=%d open_qty=%s raw_vouchers=%d",
+        target, sv_from, sv_to, len(i_blocks), info["opening_qty"], len(vouchers),
+    )
     target_low = info["item_name"].lower()
     entries = []
 
