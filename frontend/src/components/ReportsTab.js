@@ -698,7 +698,7 @@ export default function ReportsTab() {
                 options={stockItems.map((it) => ({
                   value: it.name,
                   label: it.name,
-                  meta: `${it.stock_group || "Stock"} · ${it.current_qty ?? 0} ${it.unit || "pcs"}`,
+                  meta: `${(it.stock_group || "Stock").replace(/&#4;\s*/g, "")} · ${it.stock_quantity ?? it.current_qty ?? 0} ${it.unit || "pcs"}`,
                 }))}
                 placeholder="Type stock item name..."
                 className="w-full border border-border bg-background px-3 py-2 text-sm text-foreground focus:border-foreground focus:outline-none"

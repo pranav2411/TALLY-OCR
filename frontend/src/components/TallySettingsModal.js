@@ -38,6 +38,7 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
   const [testResult, setTestResult] = useState(null);
   const [logsText, setLogsText] = useState("");
   const [showLogs, setShowLogs] = useState(false);
+  const [copiedLogs, setCopiedLogs] = useState(false);
   const [licenseInfo, setLicenseInfo] = useState(null);
 
   useEffect(() => {
@@ -333,7 +334,7 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
                 type="button"
                 onClick={async () => {
                   if (showLogs) return setShowLogs(false);
-                  const res = await apiFetch("/api/tally/logs?lines=120").catch((e) => ({ lines: [e.message] }));
+                  const res = await apiFetch("/api/tally/logs?lines=500").catch((e) => ({ lines: [e.message] }));
                   setLogsText((res.lines || []).join("\n"));
                   setShowLogs(true);
                 }}
@@ -341,6 +342,26 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
               >
                 {showLogs ? "HIDE LOGS" : "VIEW LOGS"}
               </button>
+              {showLogs && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await apiFetch("/api/tally/logs?lines=2000").catch(() => null);
+                    const fullText = res?.lines ? res.lines.join("\n") : logsText;
+                    if (res?.lines) setLogsText(fullText);
+                    try {
+                      await navigator.clipboard.writeText(fullText || "");
+                      setCopiedLogs(true);
+                      setTimeout(() => setCopiedLogs(false), 2000);
+                    } catch {
+                      // fallback
+                    }
+                  }}
+                  className="border border-accent bg-accent/10 px-3 py-2 font-mono text-xs font-medium text-accent hover:bg-accent hover:text-surface"
+                >
+                  {copiedLogs ? "COPIED!" : "COPY ALL LOGS"}
+                </button>
+              )}
             </div>
             <div className="flex gap-2">
               <button
