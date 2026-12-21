@@ -809,3 +809,121 @@ def download_item_statement_excel(
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+@router.get("/all-ledgers/excel")
+def download_all_ledgers_excel(
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    group: Optional[str] = None,
+):
+    from openpyxl import Workbook
+    from app.services.tally_service import fetch_all_ledgers_statement_bulk
+
+    today = datetime.now().strftime("%Y-%m-%d")
+    f_date = from_date or f"{today[:7]}-01"
+    t_date = to_date or today
+    try:
+        data = fetch_all_ledgers_statement_bulk(from_date=f_date, to_date=t_date, group_filter=group)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Could not fetch all ledgers report from Tally: {e}")
+
+    wb = Workbook()
+    ws_sum = wb.active
+    ws_sum.title = "Ledger Summary"
+    ws_sum.append(["Company", data["company"], "Group", data["group_filter"], "Period", f"{f_date} to {t_date}"])
+    ws_sum.append([])
+    ws_sum.append([
+        "Ledger Name", "Group", "GSTIN", "Phone", "Email",
+        "Opening Balance", "Open Dr/Cr", "Total Debit", "Total Credit",
+        "Closing Balance", "Close Dr/Cr", "Vouchers",
+    ])
+    for s in data["summaries"]:
+        ws_sum.append([
+            s["ledger_name"], s["parent"], s["gstin"], s["phone"], s["email"],
+            s["opening_abs"], s["opening_type"], s["total_debit"], s["total_credit"],
+            s["closing_abs"], s["closing_type"], s["voucher_count"],
+        ])
+
+    ws_tx = wb.create_sheet("All Ledger Transactions")
+    ws_tx.append([
+        "Ledger Name", "Group", "Date", "Voucher #", "Voucher Type",
+        "Particulars", "Narration", "Debit", "Credit", "Balance", "Dr/Cr",
+    ])
+    for e in data["entries"]:
+        ws_tx.append([
+            e["ledger_name"], e["parent"], e["date"], e["voucher_number"], e["voucher_type"],
+            e["particulars"], e["narration"], e["debit"], e["credit"], e["balance"], e["balance_type"],
+        ])
+
+    out = BytesIO()
+    wb.save(out)
+    safe_grp = "".join(c if c.isalnum() or c in "-_" else "_" for c in (data["group_filter"] or "All"))[:30]
+    filename = f"All_Ledgers_{safe_grp}_{f_date}_to_{t_date}.xlsx"
+    return Response(
+        content=out.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/all-items/excel")
+def download_all_items_excel(
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    group: Optional[str] = None,
+):
+    from openpyxl import Workbook
+    from app.services.tally_service import fetch_all_items_statement_bulk
+
+    today = datetime.now().strftime("%Y-%m-%d")
+    f_date = from_date or f"{today[:7]}-01"
+    t_date = to_date or today
+    try:
+        data = fetch_all_items_statement_bulk(from_date=f_date, to_date=t_date, group_filter=group)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Could not fetch all stock items report from Tally: {e}")
+
+    wb = Workbook()
+    ws_sum = wb.active
+    ws_sum.title = "Stock Item Summary"
+    ws_sum.append(["Company", data["company"], "Group", data["group_filter"], "Period", f"{f_date} to {t_date}"])
+    ws_sum.append([])
+    ws_sum.append([
+        "Stock Item", "Group", "Unit", "Opening Qty",
+        "Total Inward Qty", "Total Inward Value",
+        "Total Outward Qty", "Total Outward Value",
+        "Closing Qty", "Tally Closing Value", "Movements",
+    ])
+    for s in data["summaries"]:
+        ws_sum.append([
+            s["item_name"], s["parent"], s["unit"], s["opening_qty"],
+            s["total_inward_qty"], s["total_inward_value"],
+            s["total_outward_qty"], s["total_outward_value"],
+            s["closing_qty"], s["tally_closing_value"], s["movement_count"],
+        ])
+
+    ws_mv = wb.create_sheet("All Item Movements")
+    ws_mv.append([
+        "Stock Item", "Group", "Unit", "Date", "Voucher #", "Voucher Type",
+        "Party (Supplier / Customer)", "Reference", "Narration",
+        "Inward Qty", "Inward Rate", "Inward Amount",
+        "Outward Qty", "Outward Rate", "Outward Amount", "Balance Qty",
+    ])
+    for e in data["entries"]:
+        ws_mv.append([
+            e["item_name"], e["parent"], e["unit"], e["date"], e["voucher_number"], e["voucher_type"],
+            e["party_name"], e["reference"], e["narration"],
+            e["inward_qty"], e["inward_rate"], e["inward_amount"],
+            e["outward_qty"], e["outward_rate"], e["outward_amount"], e["balance_qty"],
+        ])
+
+    out = BytesIO()
+    wb.save(out)
+    safe_grp = "".join(c if c.isalnum() or c in "-_" else "_" for c in (data["group_filter"] or "All"))[:30]
+    filename = f"All_Stock_Items_{safe_grp}_{f_date}_to_{t_date}.xlsx"
+    return Response(
+        content=out.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

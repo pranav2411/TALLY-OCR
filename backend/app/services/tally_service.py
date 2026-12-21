@@ -2400,3 +2400,355 @@ def fetch_tally_item_statement(
         "closing_qty": round(running_qty, 4),
         "entries": entries,
     }
+
+
+def fetch_all_ledgers_statement_bulk(
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    group_filter: Optional[str] = None,
+) -> dict:
+    """
+    Bulk-fetches summary + transaction lines for ALL ledgers (or a specific Tally group
+    such as Sundry Debtors / Sundry Creditors) within [from_date, to_date].
+    """
+    from datetime import datetime as _dt, timedelta as _td
+
+    _, company_name, _, _ = get_runtime_tally_config()
+    sv_from = _iso_to_tally_date(from_date) or "20200401"
+    sv_to = _iso_to_tally_date(to_date) or "20300331"
+    grp = (group_filter or "").strip()
+    child_xml = (
+        f"\n            <CHILDOF>{xml_escape(grp)}</CHILDOF>\n            <BELONGSTO>Yes</BELONGSTO>"
+        if grp and grp.lower() != "all"
+        else ""
+    )
+
+    ledger_xml = f"""<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Collection</TYPE>
+    <ID>BulkLedgers</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      <STATICVARIABLES>
+        <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+        <SVCURRENTCOMPANY>{xml_escape(company_name)}</SVCURRENTCOMPANY>
+        <SVFROMDATE>{sv_from}</SVFROMDATE>
+        <SVTODATE>{sv_to}</SVTODATE>
+      </STATICVARIABLES>
+      <TDL>
+        <TDLMESSAGE>
+          <COLLECTION NAME="BulkLedgers" ISINITIALIZE="Yes">
+            <TYPE>Ledger</TYPE>{child_xml}
+            <FETCH>Name, Parent, OpeningBalance, ClosingBalance, PartyGSTIN, LedgerMobile, Email</FETCH>
+          </COLLECTION>
+        </TDLMESSAGE>
+      </TDL>
+    </DESC>
+  </BODY>
+</ENVELOPE>"""
+
+    raw_l = send_tally_request(ledger_xml, timeout=30)
+    l_blocks = re.findall(r'<LEDGER NAME="([^"]+)"[^>]*>(.*?)</LEDGER>', raw_l, re.DOTALL)
+
+    def _parse_bal(content: str, tag: str) -> Tuple[bool, float]:
+        bm = re.search(rf"<{tag}[^>]*>([^<]+)</{tag}>", content)
+        if not bm:
+            return False, 0.0
+        raw_bal = clean_xml_text(bm.group(1)).replace(",", "")
+        is_dr = "dr" in raw_bal.lower()
+        is_cr = "cr" in raw_bal.lower()
+        num_m = re.search(r"-?\d+(?:\.\d+)?", raw_bal)
+        if not num_m:
+            return True, 0.0
+        try:
+            val = float(num_m.group(0))
+            if is_dr:
+                return True, -abs(val)
+            if is_cr:
+                return True, abs(val)
+            return True, val
+        except ValueError:
+            return True, 0.0
+
+    ledgers_map = {}
+    for lname, lcontent in l_blocks:
+        clean_name = clean_xml_text(lname)
+        if not clean_name:
+            continue
+        p_m = re.search(r"<PARENT[^>]*>([^<]+)</PARENT>", lcontent)
+        gst_m = re.search(r"<PARTYGSTIN[^>]*>([^<]+)</PARTYGSTIN>", lcontent)
+        ph_m = re.search(r"<LEDGERMOBILE[^>]*>([^<]+)</LEDGERMOBILE>", lcontent)
+        em_m = re.search(r"<EMAIL[^>]*>([^<]+)</EMAIL>", lcontent) or re.search(r"<LEDGEREMAIL[^>]*>([^<]+)</LEDGEREMAIL>", lcontent)
+        _, open_b = _parse_bal(lcontent, "OPENINGBALANCE")
+        has_close, close_b = _parse_bal(lcontent, "CLOSINGBALANCE")
+        ledgers_map[clean_name.lower()] = {
+            "ledger_name": clean_name,
+            "parent": clean_xml_text(p_m.group(1)) if p_m else "",
+            "gstin": clean_xml_text(gst_m.group(1)) if gst_m else "",
+            "phone": clean_xml_text(ph_m.group(1)) if ph_m else "",
+            "email": clean_xml_text(em_m.group(1)) if em_m else "",
+            "raw_open": open_b,
+            "has_close": has_close,
+            "raw_close": close_b,
+            "entries": [],
+        }
+
+    try:
+        d_start = _dt.strptime(from_date or f"{sv_from[:4]}-{sv_from[4:6]}-{sv_from[6:8]}", "%Y-%m-%d").date()
+        d_end = _dt.strptime(to_date or f"{sv_to[:4]}-{sv_to[4:6]}-{sv_to[6:8]}", "%Y-%m-%d").date()
+    except ValueError:
+        d_start = _dt.strptime(sv_from, "%Y%m%d").date()
+        d_end = _dt.strptime(sv_to, "%Y%m%d").date()
+
+    vouchers = []
+    cur = d_start
+    while cur <= d_end:
+        chunk_end = min(cur + _td(days=29), d_end)
+        c_from = cur.strftime("%Y%m%d")
+        c_to = chunk_end.strftime("%Y%m%d")
+        vch_xml = f"""<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Collection</TYPE>
+    <ID>BulkLedgerVouchers</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      <STATICVARIABLES>
+        <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+        <SVCURRENTCOMPANY>{xml_escape(company_name)}</SVCURRENTCOMPANY>
+        <SVFROMDATE>{c_from}</SVFROMDATE>
+        <SVTODATE>{c_to}</SVTODATE>
+      </STATICVARIABLES>
+      <TDL>
+        <TDLMESSAGE>
+          <COLLECTION NAME="BulkLedgerVouchers" ISINITIALIZE="Yes">
+            <TYPE>Voucher</TYPE>
+            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Narration, AllLedgerEntries.LedgerName, AllLedgerEntries.Amount</FETCH>
+          </COLLECTION>
+        </TDLMESSAGE>
+      </TDL>
+    </DESC>
+  </BODY>
+</ENVELOPE>"""
+        raw_v = send_tally_request(vch_xml, timeout=30)
+        vouchers.extend(re.findall(r"<VOUCHER\b[^>]*>(.*?)</VOUCHER>", raw_v, re.DOTALL))
+        cur = chunk_end + _td(days=1)
+
+    for v in vouchers:
+        date_m = re.search(r"<DATE[^>]*>([^<]+)</DATE>", v)
+        v_date = _tally_date_to_iso(clean_xml_text(date_m.group(1)) if date_m else "")
+        if from_date and v_date and v_date < from_date:
+            continue
+        if to_date and v_date and v_date > to_date:
+            continue
+        v_num_m = re.search(r"<VOUCHERNUMBER[^>]*>([^<]+)</VOUCHERNUMBER>", v)
+        vtype_m = re.search(r"<VOUCHERTYPENAME[^>]*>([^<]+)</VOUCHERTYPENAME>", v)
+        party_m = re.search(r"<PARTYLEDGERNAME[^>]*>([^<]+)</PARTYLEDGERNAME>", v)
+        narr_m = re.search(r"<NARRATION[^>]*>([^<]+)</NARRATION>", v)
+        v_num = clean_xml_text(v_num_m.group(1)) if v_num_m else ""
+        v_type = clean_xml_text(vtype_m.group(1)) if vtype_m else ""
+        v_party = clean_xml_text(party_m.group(1)) if party_m else ""
+        v_narr = clean_xml_text(narr_m.group(1)) if narr_m else ""
+
+        l_blocks_v = re.findall(r"<ALLLEDGERENTRIES\.LIST\b[^>]*>(.*?)</ALLLEDGERENTRIES\.LIST>", v, re.DOTALL)
+        if not l_blocks_v:
+            l_blocks_v = re.findall(r"<LEDGERENTRIES\.LIST\b[^>]*>(.*?)</LEDGERENTRIES\.LIST>", v, re.DOTALL)
+
+        per_v_ledger = {}
+        all_names = []
+        for lb in l_blocks_v:
+            ln_m = re.search(r"<LEDGERNAME[^>]*>([^<]+)</LEDGERNAME>", lb)
+            la_m = re.search(r"<AMOUNT[^>]*>([^<]+)</AMOUNT>", lb)
+            if not ln_m or not la_m:
+                continue
+            ln = clean_xml_text(ln_m.group(1))
+            all_names.append(ln)
+            try:
+                amt = float(la_m.group(1).strip().replace(",", ""))
+            except ValueError:
+                amt = 0.0
+            per_v_ledger[ln.lower()] = per_v_ledger.get(ln.lower(), 0.0) + amt
+
+        for ln_low, signed_amt in per_v_ledger.items():
+            if ln_low not in ledgers_map or abs(signed_amt) < 0.005:
+                continue
+            debit = round(abs(signed_amt), 2) if signed_amt < 0 else 0.0
+            credit = round(abs(signed_amt), 2) if signed_amt > 0 else 0.0
+            others = [n for n in all_names if n.lower() != ln_low]
+            particulars = v_party if (v_party and v_party.lower() != ln_low) else (", ".join(others[:3]) or "-")
+            ledgers_map[ln_low]["entries"].append(
+                {
+                    "date": v_date,
+                    "voucher_number": v_num,
+                    "voucher_type": v_type,
+                    "particulars": particulars,
+                    "narration": v_narr,
+                    "debit": debit,
+                    "credit": credit,
+                }
+            )
+
+    summaries = []
+    all_rows = []
+    for ldata in sorted(ledgers_map.values(), key=lambda x: x["ledger_name"].lower()):
+        entries = sorted(ldata["entries"], key=lambda x: (x["date"], x["voucher_number"]))
+        t_dr = round(sum(e["debit"] for e in entries), 2)
+        t_cr = round(sum(e["credit"] for e in entries), 2)
+        if ldata["has_close"]:
+            opening_val = round(ldata["raw_close"] + t_dr - t_cr, 2)
+        else:
+            opening_val = round(ldata["raw_open"], 2)
+        running = opening_val
+        for e in entries:
+            running = round(running - e["debit"] + e["credit"], 2)
+            all_rows.append(
+                {
+                    "ledger_name": ldata["ledger_name"],
+                    "parent": ldata["parent"],
+                    **e,
+                    "balance": round(abs(running), 2),
+                    "balance_type": "Dr" if running < 0 else "Cr",
+                }
+            )
+        summaries.append(
+            {
+                "ledger_name": ldata["ledger_name"],
+                "parent": ldata["parent"],
+                "gstin": ldata["gstin"],
+                "phone": ldata["phone"],
+                "email": ldata["email"],
+                "opening_abs": round(abs(opening_val), 2),
+                "opening_type": "Dr" if opening_val < 0 else "Cr",
+                "total_debit": t_dr,
+                "total_credit": t_cr,
+                "closing_abs": round(abs(running), 2),
+                "closing_type": "Dr" if running < 0 else "Cr",
+                "voucher_count": len(entries),
+            }
+        )
+
+    return {
+        "company": company_name,
+        "from_date": from_date or "",
+        "to_date": to_date or "",
+        "group_filter": grp or "All",
+        "summaries": summaries,
+        "entries": all_rows,
+    }
+
+
+def fetch_all_items_statement_bulk(
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    group_filter: Optional[str] = None,
+) -> dict:
+    """
+    Bulk-fetches summary + inward/outward movement lines for ALL stock items
+    within [from_date, to_date] using fetch_tally_stock_items + fetch_tally_vouchers.
+    """
+    _, company_name, _, _ = get_runtime_tally_config()
+    grp = (group_filter or "").strip()
+    grp_low = grp.lower()
+
+    all_items = fetch_tally_stock_items()
+    items_map = {}
+    for it in all_items:
+        name = (it.get("name") or "").strip()
+        if not name:
+            continue
+        parent = (it.get("stock_group") or "").replace("&#4;", "").strip()
+        if grp_low and grp_low != "all" and grp_low not in parent.lower():
+            continue
+        qty = round(float(it.get("stock_quantity") or 0.0), 4)
+        rate = float(it.get("valuation_rate") or 0.0)
+        items_map[name.lower()] = {
+            "item_name": name,
+            "parent": parent,
+            "unit": it.get("unit") or "pcs",
+            "tally_closing_qty": qty,
+            "tally_closing_value": round(qty * rate, 2),
+            "entries": [],
+        }
+
+    purchase_vouchers = fetch_tally_vouchers("purchase", from_date=from_date, to_date=to_date, limit=5000)
+    sales_vouchers = fetch_tally_vouchers("sales", from_date=from_date, to_date=to_date, limit=5000)
+
+    for vlist, is_inward in [(purchase_vouchers, True), (sales_vouchers, False)]:
+        for v in vlist:
+            for item in v.get("items") or []:
+                iname_low = (item.get("item_name") or "").strip().lower()
+                if iname_low not in items_map:
+                    continue
+                qty = abs(float(item.get("quantity") or 0.0))
+                abs_amt = round(abs(float(item.get("amount") or 0.0)), 2)
+                rate = abs(float(item.get("rate") or 0.0))
+                if rate == 0 and qty > 0 and abs_amt > 0:
+                    rate = round(abs_amt / qty, 2)
+                items_map[iname_low]["entries"].append(
+                    {
+                        "date": v.get("date") or "",
+                        "voucher_number": v.get("voucher_number") or "",
+                        "voucher_type": v.get("voucher_type") or ("Purchase" if is_inward else "Sales"),
+                        "party_name": v.get("party_name") or "-",
+                        "reference": v.get("reference") or "",
+                        "narration": v.get("narration") or "",
+                        "direction": "IN" if is_inward else "OUT",
+                        "inward_qty": round(qty, 4) if is_inward else 0.0,
+                        "inward_rate": round(rate, 2) if is_inward else 0.0,
+                        "inward_amount": abs_amt if is_inward else 0.0,
+                        "outward_qty": round(qty, 4) if not is_inward else 0.0,
+                        "outward_rate": round(rate, 2) if not is_inward else 0.0,
+                        "outward_amount": abs_amt if not is_inward else 0.0,
+                    }
+                )
+
+    summaries = []
+    all_rows = []
+    for idata in sorted(items_map.values(), key=lambda x: x["item_name"].lower()):
+        entries = sorted(idata["entries"], key=lambda x: (x["date"], x["voucher_number"]))
+        in_qty = round(sum(e["inward_qty"] for e in entries), 4)
+        in_val = round(sum(e["inward_amount"] for e in entries), 2)
+        out_qty = round(sum(e["outward_qty"] for e in entries), 4)
+        out_val = round(sum(e["outward_amount"] for e in entries), 2)
+        open_qty = round(idata["tally_closing_qty"] - in_qty + out_qty, 4)
+        running_qty = open_qty
+        for e in entries:
+            running_qty = round(running_qty + e["inward_qty"] - e["outward_qty"], 4)
+            all_rows.append(
+                {
+                    "item_name": idata["item_name"],
+                    "parent": idata["parent"],
+                    "unit": idata["unit"],
+                    **e,
+                    "balance_qty": running_qty,
+                }
+            )
+        summaries.append(
+            {
+                "item_name": idata["item_name"],
+                "parent": idata["parent"],
+                "unit": idata["unit"],
+                "opening_qty": open_qty,
+                "total_inward_qty": in_qty,
+                "total_inward_value": in_val,
+                "total_outward_qty": out_qty,
+                "total_outward_value": out_val,
+                "closing_qty": round(running_qty, 4),
+                "tally_closing_value": idata["tally_closing_value"],
+                "movement_count": len(entries),
+            }
+        )
+
+    return {
+        "company": company_name,
+        "from_date": from_date or "",
+        "to_date": to_date or "",
+        "group_filter": grp or "All",
+        "summaries": summaries,
+        "entries": all_rows,
+    }

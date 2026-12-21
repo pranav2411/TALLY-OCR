@@ -22,6 +22,7 @@ export default function ReportsTab() {
 
   const [ledgers, setLedgers] = useState([]);
   const [selectedLedger, setSelectedLedger] = useState("");
+  const [ledgerGroup, setLedgerGroup] = useState("all");
   const [ledgerData, setLedgerData] = useState(null);
   const [loadingLedger, setLoadingLedger] = useState(false);
   const [ledgerError, setLedgerError] = useState("");
@@ -442,36 +443,62 @@ export default function ReportsTab() {
               Search any Customer, Vendor, Bank, Cash, or Expense ledger in Tally for {ledgerFrom} to {ledgerTo}.
             </p>
           </div>
-          {ledgerData && (
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const base = process.env.NEXT_PUBLIC_API_URL || "";
-                  window.open(
-                    `${base}/api/reports/ledger-statement/pdf?ledger_name=${encodeURIComponent(ledgerData.ledger_name)}&from_date=${encodeURIComponent(ledgerFrom)}&to_date=${encodeURIComponent(ledgerTo)}`,
-                    "_blank"
-                  );
-                }}
-                className="inline-flex items-center gap-1.5 bg-foreground px-3 py-1.5 font-mono text-xs font-medium text-surface hover:bg-accent"
-              >
-                <Download className="h-3.5 w-3.5" /> LEDGER PDF
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const base = process.env.NEXT_PUBLIC_API_URL || "";
-                  window.open(
-                    `${base}/api/reports/ledger-statement/excel?ledger_name=${encodeURIComponent(ledgerData.ledger_name)}&from_date=${encodeURIComponent(ledgerFrom)}&to_date=${encodeURIComponent(ledgerTo)}`,
-                    "_blank"
-                  );
-                }}
-                className="inline-flex items-center gap-1.5 border border-foreground bg-surface px-3 py-1.5 font-mono text-xs font-medium text-foreground hover:bg-foreground hover:text-surface"
-              >
-                <FileSpreadsheet className="h-3.5 w-3.5" /> LEDGER EXCEL
-              </button>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={ledgerGroup}
+              onChange={(e) => setLedgerGroup(e.target.value)}
+              className="border border-border bg-background px-2.5 py-1.5 font-mono text-xs text-foreground"
+            >
+              <option value="all">All Ledgers</option>
+              <option value="Sundry Debtors">Sundry Debtors (Customers)</option>
+              <option value="Sundry Creditors">Sundry Creditors (Vendors)</option>
+              <option value="Bank Accounts">Bank Accounts</option>
+              <option value="Indirect Expenses">Indirect Expenses</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => {
+                const base = process.env.NEXT_PUBLIC_API_URL || "";
+                window.open(
+                  `${base}/api/reports/all-ledgers/excel?from_date=${encodeURIComponent(ledgerFrom)}&to_date=${encodeURIComponent(ledgerTo)}&group=${encodeURIComponent(ledgerGroup)}`,
+                  "_blank"
+                );
+              }}
+              className="inline-flex items-center gap-1.5 border border-accent bg-accent/10 px-3 py-1.5 font-mono text-xs font-medium text-accent hover:bg-accent hover:text-surface"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" /> ALL LEDGERS EXCEL
+            </button>
+            {ledgerData && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const base = process.env.NEXT_PUBLIC_API_URL || "";
+                    window.open(
+                      `${base}/api/reports/ledger-statement/pdf?ledger_name=${encodeURIComponent(ledgerData.ledger_name)}&from_date=${encodeURIComponent(ledgerFrom)}&to_date=${encodeURIComponent(ledgerTo)}`,
+                      "_blank"
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 bg-foreground px-3 py-1.5 font-mono text-xs font-medium text-surface hover:bg-accent"
+                >
+                  <Download className="h-3.5 w-3.5" /> LEDGER PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const base = process.env.NEXT_PUBLIC_API_URL || "";
+                    window.open(
+                      `${base}/api/reports/ledger-statement/excel?ledger_name=${encodeURIComponent(ledgerData.ledger_name)}&from_date=${encodeURIComponent(ledgerFrom)}&to_date=${encodeURIComponent(ledgerTo)}`,
+                      "_blank"
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 border border-foreground bg-surface px-3 py-1.5 font-mono text-xs font-medium text-foreground hover:bg-foreground hover:text-surface"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" /> LEDGER EXCEL
+                </button>
+              </>
+            )}
+          </div>
         </div>
 
         <div className="mt-4 flex flex-wrap items-end gap-3">
@@ -649,36 +676,51 @@ export default function ReportsTab() {
               Track when an item was stocked in (purchased), sold to whom, qty, rate, and running balance for {itemFrom} to {itemTo}.
             </p>
           </div>
-          {itemData && (
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const base = process.env.NEXT_PUBLIC_API_URL || "";
-                  window.open(
-                    `${base}/api/reports/item-statement/pdf?item_name=${encodeURIComponent(itemData.item_name)}&from_date=${encodeURIComponent(itemFrom)}&to_date=${encodeURIComponent(itemTo)}`,
-                    "_blank"
-                  );
-                }}
-                className="inline-flex items-center gap-1.5 bg-foreground px-3 py-1.5 font-mono text-xs font-medium text-surface hover:bg-accent"
-              >
-                <Download className="h-3.5 w-3.5" /> ITEM PDF
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const base = process.env.NEXT_PUBLIC_API_URL || "";
-                  window.open(
-                    `${base}/api/reports/item-statement/excel?item_name=${encodeURIComponent(itemData.item_name)}&from_date=${encodeURIComponent(itemFrom)}&to_date=${encodeURIComponent(itemTo)}`,
-                    "_blank"
-                  );
-                }}
-                className="inline-flex items-center gap-1.5 border border-foreground bg-surface px-3 py-1.5 font-mono text-xs font-medium text-foreground hover:bg-foreground hover:text-surface"
-              >
-                <FileSpreadsheet className="h-3.5 w-3.5" /> ITEM EXCEL
-              </button>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const base = process.env.NEXT_PUBLIC_API_URL || "";
+                window.open(
+                  `${base}/api/reports/all-items/excel?from_date=${encodeURIComponent(itemFrom)}&to_date=${encodeURIComponent(itemTo)}`,
+                  "_blank"
+                );
+              }}
+              className="inline-flex items-center gap-1.5 border border-accent bg-accent/10 px-3 py-1.5 font-mono text-xs font-medium text-accent hover:bg-accent hover:text-surface"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" /> ALL ITEMS EXCEL
+            </button>
+            {itemData && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const base = process.env.NEXT_PUBLIC_API_URL || "";
+                    window.open(
+                      `${base}/api/reports/item-statement/pdf?item_name=${encodeURIComponent(itemData.item_name)}&from_date=${encodeURIComponent(itemFrom)}&to_date=${encodeURIComponent(itemTo)}`,
+                      "_blank"
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 bg-foreground px-3 py-1.5 font-mono text-xs font-medium text-surface hover:bg-accent"
+                >
+                  <Download className="h-3.5 w-3.5" /> ITEM PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const base = process.env.NEXT_PUBLIC_API_URL || "";
+                    window.open(
+                      `${base}/api/reports/item-statement/excel?item_name=${encodeURIComponent(itemData.item_name)}&from_date=${encodeURIComponent(itemFrom)}&to_date=${encodeURIComponent(itemTo)}`,
+                      "_blank"
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 border border-foreground bg-surface px-3 py-1.5 font-mono text-xs font-medium text-foreground hover:bg-foreground hover:text-surface"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" /> ITEM EXCEL
+                </button>
+              </>
+            )}
+          </div>
         </div>
 
         <div className="mt-4 flex flex-wrap items-end gap-3">
