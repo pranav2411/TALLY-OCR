@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import PaymentReceipt
-from app.services.tally_service import fetch_tally_outstanding, push_payment_receipt_to_tally
+from app.services.tally_service import fetch_tally_outstanding, fetch_tally_vouchers, push_payment_receipt_to_tally
 
 router = APIRouter(prefix="/api/payments", tags=["payments-outstanding"])
 
@@ -55,6 +55,82 @@ def _serialize(row: PaymentReceipt) -> dict:
         "tally_voucher_number": row.tally_voucher_number,
         "tally_error": row.tally_error,
         "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+@router.post("/sync-from-tally")
+def sync_payments_from_tally(
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    today = datetime.now()
+    fy_year = today.year if today.month >= 4 else today.year - 1
+    f_date = from_date or f"{fy_year}-04-01"
+    t_date = to_date or today.strftime("%Y-%m-%d")
+
+    try:
+        pay_vouchers = fetch_tally_vouchers("payment", from_date=f_date, to_date=t_date, limit=2000)
+        rct_vouchers = fetch_tally_vouchers("receipt", from_date=f_date, to_date=t_date, limit=2000)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Failed to fetch payments/receipts from Tally: {e}")
+
+    created = 0
+    updated = 0
+    for vlist, vtype_label in [(pay_vouchers, "PAYMENT"), (rct_vouchers, "RECEIPT")]:
+        for v in vlist:
+            v_num = (v.get("voucher_number") or "").strip()
+            v_date = (v.get("date") or "").strip()
+            party = (v.get("party_name") or "").strip()
+            amt = round(abs(float(v.get("grand_total") or 0.0)), 2)
+            if not v_num or not party or amt <= 0:
+                continue
+            items = v.get("items") or []
+            bank_ledger = items[0]["item_name"] if items else "Cash / Bank"
+            mode = "Cash" if "cash" in bank_ledger.lower() else "Bank"
+
+            existing = (
+                db.query(PaymentReceipt)
+                .filter(
+                    PaymentReceipt.voucher_type == vtype_label,
+                    PaymentReceipt.tally_voucher_number == v_num,
+                    PaymentReceipt.voucher_date == v_date,
+                )
+                .first()
+            )
+            if existing:
+                existing.party_name = party
+                existing.bank_ledger = bank_ledger
+                existing.payment_mode = mode
+                existing.amount = amt
+                existing.narration = v.get("narration") or ""
+                existing.tally_synced = True
+                updated += 1
+            else:
+                db.add(
+                    PaymentReceipt(
+                        voucher_number=v_num,
+                        voucher_date=v_date or t_date,
+                        voucher_type=vtype_label,
+                        party_name=party,
+                        party_type="Vendor" if vtype_label == "PAYMENT" else "Customer",
+                        payment_mode=mode,
+                        bank_ledger=bank_ledger,
+                        amount=amt,
+                        reference_no=v.get("reference") or "",
+                        narration=v.get("narration") or "",
+                        tally_synced=True,
+                        tally_voucher_number=v_num,
+                    )
+                )
+                created += 1
+
+    db.commit()
+    return {
+        "success": True,
+        "created": created,
+        "updated": updated,
+        "message": f"Synced {created + updated} payment/receipt vouchers from Tally ({created} new, {updated} updated).",
     }
 
 

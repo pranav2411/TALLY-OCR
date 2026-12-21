@@ -1635,6 +1635,10 @@ def fetch_tally_vouchers(
         filter_formula = "$$IsSalesOrder:$VoucherTypeName"
     elif vt_low == "purchase order":
         filter_formula = "$$IsPurcOrder:$VoucherTypeName"
+    elif vt_low == "payment":
+        filter_formula = "$$IsPayment:$VoucherTypeName"
+    elif vt_low == "receipt":
+        filter_formula = "$$IsReceipt:$VoucherTypeName"
     else:
         filter_formula = f'$VoucherTypeName Contains "{xml_escape(voucher_type_contains)}"'
 

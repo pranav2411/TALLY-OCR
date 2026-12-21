@@ -23,6 +23,7 @@ export default function PaymentsTab() {
   });
   const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [syncingHistory, setSyncingHistory] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const [voucherType, setVoucherType] = useState("PAYMENT");
@@ -70,6 +71,23 @@ export default function PaymentsTab() {
     setVoucherType(nextType);
     const nextRes = await apiFetch(`/api/payments/next-number?voucher_type=${nextType}`);
     setVoucherNumber(nextRes.voucher_number || "");
+  }
+
+  async function handleSyncFromTally() {
+    setSyncingHistory(true);
+    const params = new URLSearchParams();
+    if (fromDate) params.set("from_date", fromDate);
+    if (toDate) params.set("to_date", toDate);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    try {
+      const res = await apiFetch(`/api/payments/sync-from-tally${qs}`, { method: "POST" });
+      await loadAll();
+      await showAlert(res.message || "Synced payments & receipts from Tally.", { title: "Tally Sync" });
+    } catch (err) {
+      await showAlert(err.message, { title: "Sync Failed" });
+    } finally {
+      setSyncingHistory(false);
+    }
   }
 
   function prefillFromParty(type, party, amt) {
@@ -361,13 +379,24 @@ export default function PaymentsTab() {
           <h3 className="text-base font-semibold text-foreground">
             Payment &amp; Receipt History ({payments.length})
           </h3>
-          <button
-            type="button"
-            onClick={() => downloadModuleExcel("payments")}
-            className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-1.5 font-mono text-[11px] text-foreground hover:border-foreground"
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5" /> EXCEL
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={handleSyncFromTally}
+              disabled={syncingHistory}
+              className="inline-flex items-center gap-1.5 border border-foreground bg-surface px-3 py-1.5 font-mono text-[11px] font-medium text-foreground hover:bg-foreground hover:text-surface disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncingHistory ? "animate-spin" : ""}`} />
+              {syncingHistory ? "SYNCING..." : "SYNC FROM TALLY"}
+            </button>
+            <button
+              type="button"
+              onClick={() => downloadModuleExcel("payments")}
+              className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-1.5 font-mono text-[11px] text-foreground hover:border-foreground"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" /> EXCEL
+            </button>
+          </div>
         </div>
         <div className="mt-4 overflow-x-auto">
           <table className="w-full text-left text-sm">
