@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { CheckCircle2, FileSpreadsheet, Plus, Printer, RefreshCw, Send, Trash2, X } from "lucide-react";
-import { apiFetch, downloadModuleExcel, formatINR } from "@/lib/api";
+import { apiFetch, downloadModuleExcel, formatDateDMY, formatINR } from "@/lib/api";
 import SearchableInput from "@/components/SearchableInput";
 import { useUiDialog } from "@/components/UiDialogProvider";
 import TallyDocumentModal from "@/components/TallyDocumentModal";
@@ -419,7 +419,7 @@ export default function SalesOrdersTab({ stockItems = [], boms = [], onChanged }
               {orders.map((so) => (
                 <tr key={so.id} className="hover:bg-background">
                   <td className="px-3 py-2.5 font-mono text-xs font-semibold text-foreground">{so.so_number}</td>
-                  <td className="px-3 py-2.5 font-mono text-xs text-muted">{so.so_date}</td>
+                  <td className="px-3 py-2.5 font-mono text-xs text-muted">{formatDateDMY(so.so_date)}</td>
                   <td className="px-3 py-2.5 font-medium">{so.customer_name}</td>
                   <td className="px-3 py-2.5 text-xs text-muted">{so.items.map((i) => `${i.item_name} (${i.quantity} ${i.unit})`).join(", ")}</td>
                   <td className="px-3 py-2.5 text-right font-mono text-xs font-semibold">{formatINR(so.grand_total)}</td>

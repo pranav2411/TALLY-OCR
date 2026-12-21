@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { AlertTriangle, Camera, CheckCircle2, FileUp, Link2, Plus, Send, Trash2 } from "lucide-react";
-import { apiFetch, formatINR } from "@/lib/api";
+import { apiFetch, formatDateDMY, formatINR } from "@/lib/api";
 import SearchableInput from "@/components/SearchableInput";
 import DocumentCropperPreview from "@/components/DocumentCropperPreview";
 import { useUiDialog } from "@/components/UiDialogProvider";
@@ -461,7 +461,7 @@ export default function OcrInvoicesTab({ stockItems = [], onChanged }) {
             <div className="border border-rose-500/50 bg-rose-500/10 p-3 font-mono text-xs text-rose-800">
               <AlertTriangle className="mr-1.5 inline h-3.5 w-3.5" />
               DUPLICATE BILL DETECTED: Invoice <strong>{duplicateInvoice.invoice_number}</strong> from{" "}
-              <strong>{duplicateInvoice.vendor_name}</strong> was already saved on {duplicateInvoice.invoice_date}.
+              <strong>{duplicateInvoice.vendor_name}</strong> was already saved on {formatDateDMY(duplicateInvoice.invoice_date)}.
             </div>
           )}
 
@@ -806,7 +806,7 @@ export default function OcrInvoicesTab({ stockItems = [], onChanged }) {
               {invoices.map((inv) => (
                 <tr key={inv.id} className="hover:bg-background">
                   <td className="px-3 py-2.5 font-mono text-xs font-semibold">{inv.invoice_number}</td>
-                  <td className="px-3 py-2.5 font-mono text-xs text-muted">{inv.invoice_date}</td>
+                  <td className="px-3 py-2.5 font-mono text-xs text-muted">{formatDateDMY(inv.invoice_date)}</td>
                   <td className="px-3 py-2.5">{inv.vendor_name}</td>
                   <td className="px-3 py-2.5 font-mono text-xs text-accent">{inv.po_number || "-"}</td>
                   <td className="px-3 py-2.5 text-right font-mono text-xs font-semibold">{formatINR(inv.total_amount)}</td>

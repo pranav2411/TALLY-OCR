@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Download, FileSpreadsheet, FileUp, RefreshCw } from "lucide-react";
-import { apiFetch, formatINR } from "@/lib/api";
+import { apiFetch, formatDateDMY, formatINR } from "@/lib/api";
 import SearchableInput from "@/components/SearchableInput";
 
 export default function ReportsTab() {
@@ -178,7 +178,7 @@ export default function ReportsTab() {
               className="inline-flex items-center gap-2 bg-foreground px-4 py-2 font-mono text-xs font-medium text-surface transition-colors hover:bg-accent"
             >
               <Download className="h-3.5 w-3.5" />
-              PDF (Report_{fromDate}_to_{toDate}.pdf)
+              PDF (Report_{formatDateDMY(fromDate)}_to_{formatDateDMY(toDate)}.pdf)
             </button>
             <button
               onClick={handleDownloadExcel}
@@ -298,7 +298,7 @@ export default function ReportsTab() {
                   <tbody className="divide-y divide-border">
                     {report.sales.vouchers.map((v, idx) => (
                       <tr key={idx}>
-                        <td className="px-2.5 py-1.5 font-mono text-muted">{v.date}</td>
+                        <td className="px-2.5 py-1.5 font-mono text-muted">{formatDateDMY(v.date)}</td>
                         <td className="px-2.5 py-1.5 font-mono font-semibold">{v.voucher_number}</td>
                         <td className="px-2.5 py-1.5">{v.party_name}</td>
                         <td className="px-2.5 py-1.5 text-right font-mono">{formatINR(v.gst_amount)}</td>
@@ -331,7 +331,7 @@ export default function ReportsTab() {
                   <tbody className="divide-y divide-border">
                     {report.purchase.vouchers.map((v, idx) => (
                       <tr key={idx}>
-                        <td className="px-2.5 py-1.5 font-mono text-muted">{v.date}</td>
+                        <td className="px-2.5 py-1.5 font-mono text-muted">{formatDateDMY(v.date)}</td>
                         <td className="px-2.5 py-1.5 font-mono font-semibold">{v.voucher_number}</td>
                         <td className="px-2.5 py-1.5">{v.party_name}</td>
                         <td className="px-2.5 py-1.5 text-right font-mono">{formatINR(v.gst_amount)}</td>
@@ -440,7 +440,7 @@ export default function ReportsTab() {
             <span className="font-mono text-[10px] uppercase tracking-wider text-accent">Party / Account Ledger</span>
             <h3 className="text-base font-semibold text-foreground">Individual Ledger Summary &amp; Statement</h3>
             <p className="font-mono text-xs text-muted">
-              Search any Customer, Vendor, Bank, Cash, or Expense ledger in Tally for {ledgerFrom} to {ledgerTo}.
+              Search any Customer, Vendor, Bank, Cash, or Expense ledger in Tally for {formatDateDMY(ledgerFrom)} to {formatDateDMY(ledgerTo)}.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -638,7 +638,7 @@ export default function ReportsTab() {
                 <tbody className="divide-y divide-border">
                   {ledgerData.entries.map((e, idx) => (
                     <tr key={idx} className="hover:bg-background">
-                      <td className="px-2.5 py-1.5 font-mono text-muted">{e.date}</td>
+                      <td className="px-2.5 py-1.5 font-mono text-muted">{formatDateDMY(e.date)}</td>
                       <td className="px-2.5 py-1.5 font-mono font-semibold">{e.voucher_number || "-"}</td>
                       <td className="px-2.5 py-1.5 font-mono text-[11px]">{e.voucher_type}</td>
                       <td className="px-2.5 py-1.5">
@@ -655,7 +655,7 @@ export default function ReportsTab() {
                   {!ledgerData.entries.length && (
                     <tr>
                       <td colSpan={7} className="py-6 text-center font-mono text-muted">
-                        No transactions for {ledgerData.ledger_name} between {ledgerFrom} and {ledgerTo}.
+                        No transactions for {ledgerData.ledger_name} between {formatDateDMY(ledgerFrom)} and {formatDateDMY(ledgerTo)}.
                       </td>
                     </tr>
                   )}
@@ -673,7 +673,7 @@ export default function ReportsTab() {
             <span className="font-mono text-[10px] uppercase tracking-wider text-accent">Inventory / Stock Item</span>
             <h3 className="text-base font-semibold text-foreground">Individual Stock Item Movement &amp; History Report</h3>
             <p className="font-mono text-xs text-muted">
-              Track when an item was stocked in (purchased), sold to whom, qty, rate, and running balance for {itemFrom} to {itemTo}.
+              Track when an item was stocked in (purchased), sold to whom, qty, rate, and running balance for {formatDateDMY(itemFrom)} to {formatDateDMY(itemTo)}.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -858,7 +858,7 @@ export default function ReportsTab() {
                 <tbody className="divide-y divide-border/50">
                   {itemData.entries.map((e, idx) => (
                     <tr key={idx} className="hover:bg-background">
-                      <td className="px-2.5 py-1.5 font-mono text-muted">{e.date}</td>
+                      <td className="px-2.5 py-1.5 font-mono text-muted">{formatDateDMY(e.date)}</td>
                       <td className="px-2.5 py-1.5 font-mono font-semibold">{e.voucher_number || "-"}</td>
                       <td className="px-2.5 py-1.5 font-mono text-[11px]">{e.voucher_type}</td>
                       <td className="px-2.5 py-1.5">
@@ -895,7 +895,7 @@ export default function ReportsTab() {
                   {!itemData.entries.length && (
                     <tr>
                       <td colSpan={9} className="py-6 text-center font-mono text-muted">
-                        No movements for {itemData.item_name} between {itemFrom} and {itemTo}.
+                        No movements for {itemData.item_name} between {formatDateDMY(itemFrom)} and {formatDateDMY(itemTo)}.
                       </td>
                     </tr>
                   )}

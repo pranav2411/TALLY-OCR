@@ -16,6 +16,15 @@ from app.services.tally_service import fetch_tally_vouchers, get_runtime_tally_c
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
 
+def _dmy(val: Optional[str]) -> str:
+    if not val:
+        return "-"
+    s = str(val).strip()
+    if len(s) >= 10 and s[4] == "-" and s[7] == "-":
+        return f"{s[8:10]}-{s[5:7]}-{s[0:4]}"
+    return s
+
+
 def _build_report_data(db: Session, from_date: str, to_date: str) -> dict:
     _, company_name, _, _ = get_runtime_tally_config(db=db)
     source = "TALLY_LIVE"
@@ -151,7 +160,7 @@ def download_report_pdf(
     elements = []
 
     elements.append(Paragraph(f"<b>Tally Live ERP — Overall Report</b>", styles["Title"]))
-    elements.append(Paragraph(f"Company: <b>{data['company']}</b> | Period: <b>{f_date}</b> to <b>{t_date}</b> | Source: {data['source']}", styles["Normal"]))
+    elements.append(Paragraph(f"Company: <b>{data['company']}</b> | Period: <b>{_dmy(f_date)}</b> to <b>{_dmy(t_date)}</b> | Source: {data['source']}", styles["Normal"]))
     elements.append(Spacer(1, 10))
 
     summary_rows = [
@@ -270,7 +279,7 @@ def download_report_excel(
     ws = wb.active
     ws.title = "Summary"
     ws.append(["Tally Live ERP — Overall Report"])
-    ws.append(["Company", data["company"], "Period", f"{f_date} to {t_date}", "Source", data["source"]])
+    ws.append(["Company", data["company"], "Period", f"{_dmy(f_date)} to {_dmy(t_date)}", "Source", data["source"]])
     ws.append([])
     ws.append(["Metric", "Count", "Taxable (INR)", "GST (INR)", "Grand Total (INR)"])
     ws.append(["Total Purchases", data["purchase"]["count"], data["purchase"]["subtotal"], data["purchase"]["gst_total"], data["purchase"]["grand_total"]])
@@ -573,7 +582,7 @@ def download_ledger_statement_pdf(
     elements = [
         Paragraph(f"<b>Ledger Statement: {data['ledger_name']}</b>", styles["Title"]),
         Paragraph(
-            f"Company: <b>{data['company']}</b> | Group: {data['parent'] or '-'} | Period: <b>{f_date}</b> to <b>{t_date}</b>",
+            f"Company: <b>{data['company']}</b> | Group: {data['parent'] or '-'} | Period: <b>{_dmy(f_date)}</b> to <b>{_dmy(t_date)}</b>",
             styles["Normal"],
         ),
         Spacer(1, 8),
@@ -591,7 +600,7 @@ def download_ledger_statement_pdf(
     for e in data["entries"]:
         rows.append(
             [
-                e["date"],
+                _dmy(e["date"]),
                 e["voucher_number"],
                 e["voucher_type"][:14],
                 e["particulars"][:28],
@@ -650,12 +659,12 @@ def download_ledger_statement_excel(
     ws = wb.active
     ws.title = "Ledger Statement"
     ws.append(["Ledger Statement", data["ledger_name"]])
-    ws.append(["Company", data["company"], "Group", data["parent"], "Period", f"{f_date} to {t_date}"])
+    ws.append(["Company", data["company"], "Group", data["parent"], "Period", f"{_dmy(f_date)} to {_dmy(t_date)}"])
     ws.append(["Opening Balance", f"{data['opening_abs']} {data['opening_type']}", "Total Debit", data["total_debit"], "Total Credit", data["total_credit"], "Closing Balance", f"{data['closing_abs']} {data['closing_type']}"])
     ws.append([])
     ws.append(["Date", "Voucher #", "Voucher Type", "Particulars", "Narration", "Debit", "Credit", "Balance", "Dr/Cr"])
     for e in data["entries"]:
-        ws.append([e["date"], e["voucher_number"], e["voucher_type"], e["particulars"], e["narration"], e["debit"], e["credit"], e["balance"], e["balance_type"]])
+        ws.append([_dmy(e["date"]), e["voucher_number"], e["voucher_type"], e["particulars"], e["narration"], e["debit"], e["credit"], e["balance"], e["balance_type"]])
 
     out = BytesIO()
     wb.save(out)
@@ -708,7 +717,7 @@ def download_item_statement_pdf(
     elements = [
         Paragraph(f"<b>Stock Item Movement Report: {data['item_name']}</b>", styles["Title"]),
         Paragraph(
-            f"Company: <b>{data['company']}</b> | Group: {data['parent'] or '-'} | Unit: {unit} | Period: <b>{f_date}</b> to <b>{t_date}</b>",
+            f"Company: <b>{data['company']}</b> | Group: {data['parent'] or '-'} | Unit: {unit} | Period: <b>{_dmy(f_date)}</b> to <b>{_dmy(t_date)}</b>",
             styles["Normal"],
         ),
         Spacer(1, 8),
@@ -726,7 +735,7 @@ def download_item_statement_pdf(
     for e in data["entries"]:
         rows.append(
             [
-                e["date"],
+                _dmy(e["date"]),
                 e["voucher_number"],
                 e["voucher_type"][:12],
                 e["party_name"][:24],
@@ -787,13 +796,13 @@ def download_item_statement_excel(
     ws = wb.active
     ws.title = "Item Movement"
     ws.append(["Stock Item Report", data["item_name"], "Unit", data["unit"]])
-    ws.append(["Company", data["company"], "Group", data["parent"], "Period", f"{f_date} to {t_date}"])
+    ws.append(["Company", data["company"], "Group", data["parent"], "Period", f"{_dmy(f_date)} to {_dmy(t_date)}"])
     ws.append(["Opening Qty", data["opening_qty"], "Total Inward Qty", data["total_inward_qty"], "Total Inward Value", data["total_inward_value"], "Total Outward Qty", data["total_outward_qty"], "Total Outward Value", data["total_outward_value"], "Closing Qty", data["closing_qty"]])
     ws.append([])
     ws.append(["Date", "Voucher #", "Voucher Type", "Party (Supplier/Customer)", "Reference", "Narration", "Inward Qty", "Inward Rate", "Inward Amount", "Outward Qty", "Outward Rate", "Outward Amount", "Balance Qty"])
     for e in data["entries"]:
         ws.append([
-            e["date"], e["voucher_number"], e["voucher_type"], e["party_name"],
+            _dmy(e["date"]), e["voucher_number"], e["voucher_type"], e["party_name"],
             e["reference"], e["narration"],
             e["inward_qty"], e["inward_rate"], e["inward_amount"],
             e["outward_qty"], e["outward_rate"], e["outward_amount"],
@@ -831,7 +840,7 @@ def download_all_ledgers_excel(
     wb = Workbook()
     ws_sum = wb.active
     ws_sum.title = "Ledger Summary"
-    ws_sum.append(["Company", data["company"], "Group", data["group_filter"], "Period", f"{f_date} to {t_date}"])
+    ws_sum.append(["Company", data["company"], "Group", data["group_filter"], "Period", f"{_dmy(f_date)} to {_dmy(t_date)}"])
     ws_sum.append([])
     ws_sum.append([
         "Ledger Name", "Group", "GSTIN", "Phone", "Email",
@@ -852,7 +861,7 @@ def download_all_ledgers_excel(
     ])
     for e in data["entries"]:
         ws_tx.append([
-            e["ledger_name"], e["parent"], e["date"], e["voucher_number"], e["voucher_type"],
+            e["ledger_name"], e["parent"], _dmy(e["date"]), e["voucher_number"], e["voucher_type"],
             e["particulars"], e["narration"], e["debit"], e["credit"], e["balance"], e["balance_type"],
         ])
 
@@ -887,7 +896,7 @@ def download_all_items_excel(
     wb = Workbook()
     ws_sum = wb.active
     ws_sum.title = "Stock Item Summary"
-    ws_sum.append(["Company", data["company"], "Group", data["group_filter"], "Period", f"{f_date} to {t_date}"])
+    ws_sum.append(["Company", data["company"], "Group", data["group_filter"], "Period", f"{_dmy(f_date)} to {_dmy(t_date)}"])
     ws_sum.append([])
     ws_sum.append([
         "Stock Item", "Group", "Unit", "Opening Qty",
@@ -912,7 +921,7 @@ def download_all_items_excel(
     ])
     for e in data["entries"]:
         ws_mv.append([
-            e["item_name"], e["parent"], e["unit"], e["date"], e["voucher_number"], e["voucher_type"],
+            e["item_name"], e["parent"], e["unit"], _dmy(e["date"]), e["voucher_number"], e["voucher_type"],
             e["party_name"], e["reference"], e["narration"],
             e["inward_qty"], e["inward_rate"], e["inward_amount"],
             e["outward_qty"], e["outward_rate"], e["outward_amount"], e["balance_qty"],

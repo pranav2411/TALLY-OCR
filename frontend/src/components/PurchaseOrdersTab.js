@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { FileSpreadsheet, Plus, Printer, RefreshCw, Send, Trash2, CheckCircle2, AlertCircle, X } from "lucide-react";
-import { apiFetch, downloadModuleExcel, formatINR } from "@/lib/api";
+import { apiFetch, downloadModuleExcel, formatDateDMY, formatINR } from "@/lib/api";
 import SearchableInput from "@/components/SearchableInput";
 import { useUiDialog } from "@/components/UiDialogProvider";
 import TallyDocumentModal from "@/components/TallyDocumentModal";
@@ -492,7 +492,7 @@ export default function PurchaseOrdersTab({ stockItems, prefillItem }) {
                 {pos.map((po) => (
                   <tr key={po.id} className="hover:bg-background">
                     <td className="px-3 py-2.5 font-mono text-xs font-semibold text-foreground">{po.po_number}</td>
-                    <td className="px-3 py-2.5 font-mono text-xs text-muted">{po.po_date}</td>
+                    <td className="px-3 py-2.5 font-mono text-xs text-muted">{formatDateDMY(po.po_date)}</td>
                     <td className="px-3 py-2.5 font-medium text-foreground">{po.supplier_name}</td>
                     <td className="px-3 py-2.5 text-xs text-muted">
                       {po.items.map((i) => `${i.item_name} (${i.received_quantity}/${i.quantity} ${i.unit})`).join(", ")}
@@ -556,7 +556,7 @@ export default function PurchaseOrdersTab({ stockItems, prefillItem }) {
                 {tallyPos.slice(0, tallyVisibleCount).map((po, i) => (
                   <tr key={i} className="hover:bg-background">
                     <td className="px-3 py-2 font-mono text-xs font-semibold">{po.po_number}</td>
-                    <td className="px-3 py-2 font-mono text-xs text-muted">{po.po_date}</td>
+                    <td className="px-3 py-2 font-mono text-xs text-muted">{formatDateDMY(po.po_date)}</td>
                     <td className="px-3 py-2">{po.supplier_name}</td>
                     <td className="px-3 py-2 text-xs text-muted">
                       {po.items?.map((it) => `${it.item_name} (${it.received_quantity || 0}/${it.quantity} ${it.unit})`).join(", ")}

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, CheckCircle2, FileSpreadsheet, RefreshCw, Send, Trash2 } from "lucide-react";
-import { apiFetch, downloadModuleExcel, formatINR } from "@/lib/api";
+import { apiFetch, downloadModuleExcel, formatDateDMY, formatINR } from "@/lib/api";
 import { useUiDialog } from "@/components/UiDialogProvider";
 
 export default function PaymentsTab() {
@@ -389,7 +389,7 @@ export default function PaymentsTab() {
                 <tr key={p.id} className="hover:bg-background">
                   <td className="px-3 py-2 font-mono text-xs font-semibold">{p.voucher_number}</td>
                   <td className="px-3 py-2 font-mono text-[10px] uppercase">{p.voucher_type}</td>
-                  <td className="px-3 py-2 font-mono text-xs text-muted">{p.voucher_date}</td>
+                  <td className="px-3 py-2 font-mono text-xs text-muted">{formatDateDMY(p.voucher_date)}</td>
                   <td className="px-3 py-2 font-medium">{p.party_name}</td>
                   <td className="px-3 py-2 font-mono text-xs text-muted">{p.bank_ledger} ({p.payment_mode})</td>
                   <td className="px-3 py-2 text-right font-mono text-xs font-semibold">{formatINR(p.amount)}</td>

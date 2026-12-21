@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { CheckCircle2, Printer, X } from "lucide-react";
-import { apiFetch, formatINR } from "@/lib/api";
+import { apiFetch, formatDateDMY, formatINR } from "@/lib/api";
 
 const ONES = [
   "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
@@ -195,7 +195,7 @@ export default function TallyDocumentModal({ doc, onClose, companyName = "" }) {
               </div>
               <div className="p-2.5">
                 <div className="font-mono text-[9px] uppercase text-muted">Dated</div>
-                <div className="font-mono font-semibold mt-0.5">{doc.date || "-"}</div>
+                <div className="font-mono font-semibold mt-0.5">{formatDateDMY(doc.date)}</div>
               </div>
               <div className="p-2.5">
                 <div className="font-mono text-[9px] uppercase text-muted">Reference / Order No.</div>

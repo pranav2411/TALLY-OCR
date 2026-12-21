@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { CheckCircle2, Eye, FileSpreadsheet, Plus, Printer, Send, Trash2 } from "lucide-react";
-import { apiFetch, downloadModuleExcel, formatINR } from "@/lib/api";
+import { apiFetch, downloadModuleExcel, formatDateDMY, formatINR } from "@/lib/api";
 import SearchableInput from "@/components/SearchableInput";
 import { useUiDialog } from "@/components/UiDialogProvider";
 import TallyDocumentModal from "@/components/TallyDocumentModal";
@@ -286,7 +286,7 @@ export default function ProformaInvoicesTab({ boms = [] }) {
               {pis.map((pi) => (
                 <tr key={pi.id} className="hover:bg-background">
                   <td className="px-3 py-2.5 font-mono text-xs font-semibold text-foreground">{pi.pi_number}</td>
-                  <td className="px-3 py-2.5 font-mono text-xs text-muted">{pi.pi_date}</td>
+                  <td className="px-3 py-2.5 font-mono text-xs text-muted">{formatDateDMY(pi.pi_date)}</td>
                   <td className="px-3 py-2.5 font-medium">{pi.customer_name}</td>
                   <td className="px-3 py-2.5 text-xs text-muted">
                     {pi.items.map((i) => `${i.product_name} (${i.quantity} ${i.unit})`).join(", ")}

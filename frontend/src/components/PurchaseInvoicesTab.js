@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { CheckCircle2, Eye, FileSpreadsheet, RefreshCw, Search, Send, Trash2, X } from "lucide-react";
-import { apiFetch, downloadModuleExcel, formatINR } from "@/lib/api";
+import { apiFetch, downloadModuleExcel, formatDateDMY, formatINR } from "@/lib/api";
 import { useUiDialog } from "@/components/UiDialogProvider";
 import TallyDocumentModal from "@/components/TallyDocumentModal";
 
@@ -153,7 +153,7 @@ export default function PurchaseInvoicesTab({ onChanged }) {
               {filtered.map((inv) => (
                 <tr key={inv.id} className="hover:bg-background">
                   <td className="px-3 py-2.5 font-mono text-xs font-semibold text-foreground">{inv.invoice_number}</td>
-                  <td className="px-3 py-2.5 font-mono text-xs text-muted">{inv.invoice_date}</td>
+                  <td className="px-3 py-2.5 font-mono text-xs text-muted">{formatDateDMY(inv.invoice_date)}</td>
                   <td className="px-3 py-2.5 font-medium">{inv.vendor_name}</td>
                   <td className="px-3 py-2.5 font-mono text-xs text-accent">{inv.po_number || "-"}</td>
                   <td className="px-3 py-2.5 text-right font-mono text-xs">{formatINR(inv.subtotal)}</td>

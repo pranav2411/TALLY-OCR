@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { CheckCircle2, FileSpreadsheet, Plus, Printer, RefreshCw, Send, Trash2, X } from "lucide-react";
-import { apiFetch, downloadModuleExcel, formatINR } from "@/lib/api";
+import { apiFetch, downloadModuleExcel, formatDateDMY, formatINR } from "@/lib/api";
 import SearchableInput from "@/components/SearchableInput";
 import { useUiDialog } from "@/components/UiDialogProvider";
 import TallyDocumentModal from "@/components/TallyDocumentModal";
@@ -478,7 +478,7 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
               {invoices.map((inv) => (
                 <tr key={inv.id} className="hover:bg-background">
                   <td className="px-3 py-2.5 font-mono text-xs font-semibold text-foreground">{inv.invoice_number}</td>
-                  <td className="px-3 py-2.5 font-mono text-xs text-muted">{inv.invoice_date}</td>
+                  <td className="px-3 py-2.5 font-mono text-xs text-muted">{formatDateDMY(inv.invoice_date)}</td>
                   <td className="px-3 py-2.5 font-medium">{inv.customer_name}</td>
                   <td className="px-3 py-2.5 font-mono text-xs text-accent">{inv.so_number || "-"}</td>
                   <td className="px-3 py-2.5 text-xs text-muted">{inv.items.map((i) => `${i.item_name} (${i.quantity} ${i.unit})`).join(", ")}</td>

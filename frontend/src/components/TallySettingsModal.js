@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { CheckCircle2, Globe, Server, X, XCircle } from "lucide-react";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, formatDateDMY } from "@/lib/api";
 import { useUiDialog } from "@/components/UiDialogProvider";
 
 export default function TallySettingsModal({ open, onClose, onSaved }) {
@@ -170,7 +170,7 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
                 <span className="text-[10px] uppercase text-accent block">License (1-PC Bound)</span>
                 <span className="text-foreground font-semibold">{licenseInfo.customer || "Active"}</span>
                 <span className="text-muted"> · {licenseInfo.machine_id} · Expires: </span>
-                <strong>{licenseInfo.expires_at}</strong>
+                <strong>{formatDateDMY(licenseInfo.expires_at)}</strong>
                 {licenseInfo.days_left != null && <span className="text-muted"> ({licenseInfo.days_left}d left)</span>}
               </div>
               <button

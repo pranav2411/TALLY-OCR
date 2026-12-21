@@ -30,6 +30,14 @@ export function formatINR(num) {
   }).format(val);
 }
 
+export function formatDateDMY(val) {
+  if (!val) return "-";
+  const s = String(val).trim();
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+  return s;
+}
+
 
 export function downloadModuleExcel(moduleName) {
   window.open(`${API_BASE}/api/reports/export/${encodeURIComponent(moduleName)}`, "_blank");
