@@ -2531,7 +2531,7 @@ def fetch_all_ledgers_statement_bulk(
           <COLLECTION NAME="BulkLedger_{vlabel}" ISINITIALIZE="Yes">
             <TYPE>Voucher</TYPE>
             <FILTERS>VchTypeFilter</FILTERS>
-            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Narration, AllLedgerEntries.*</FETCH>
+            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Narration, AllLedgerEntries.LedgerName, AllLedgerEntries.Amount</FETCH>
           </COLLECTION>
           <SYSTEM TYPE="Formulae" NAME="VchTypeFilter">{formula}</SYSTEM>
         </TDLMESSAGE>
@@ -2542,10 +2542,12 @@ def fetch_all_ledgers_statement_bulk(
         try:
             raw_v = send_tally_request(vch_xml, timeout=30)
             if "<LINEERROR>" not in raw_v:
-                vouchers.extend(re.findall(r"<VOUCHER\b[^>]*>(.*?)</VOUCHER>", raw_v, re.DOTALL))
+                found = re.findall(r"<VOUCHER\b[^>]*>(.*?)</VOUCHER>", raw_v, re.DOTALL)
+                vouchers.extend(found)
+                logger.info("BulkLedger_%s (%s..%s): %d vouchers", vlabel, sv_from, sv_to, len(found))
         except Exception as e:
             logger.warning("BulkLedger_%s failed (%s..%s): %s", vlabel, sv_from, sv_to, e)
-        time.sleep(0.15)
+        time.sleep(0.25)
 
     for v in vouchers:
         date_m = re.search(r"<DATE[^>]*>([^<]+)</DATE>", v)
