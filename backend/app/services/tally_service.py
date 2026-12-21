@@ -2406,6 +2406,7 @@ def fetch_all_ledgers_statement_bulk(
     from_date: Optional[str] = None,
     to_date: Optional[str] = None,
     group_filter: Optional[str] = None,
+    include_empty: bool = False,
 ) -> dict:
     """
     Bulk-fetches summary + transaction lines for ALL ledgers (or a specific Tally group
@@ -2464,6 +2465,11 @@ def fetch_all_ledgers_statement_bulk(
 
     vouchers = []
     for vlabel, formula in vch_formulas:
+        inv_fields = (
+            ", AllInventoryEntries.StockItemName, AllInventoryEntries.ActualQty, AllInventoryEntries.BilledQty, AllInventoryEntries.Rate, AllInventoryEntries.Amount"
+            if vlabel in ("Sales", "Purchase")
+            else ""
+        )
         vch_xml = f"""<ENVELOPE>
   <HEADER>
     <VERSION>1</VERSION>
@@ -2484,7 +2490,7 @@ def fetch_all_ledgers_statement_bulk(
           <COLLECTION NAME="BulkLedger_{vlabel}" ISINITIALIZE="Yes">
             <TYPE>Voucher</TYPE>
             <FILTERS>VchTypeFilter</FILTERS>
-            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Narration, AllLedgerEntries.LedgerName, AllLedgerEntries.Amount</FETCH>
+            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Narration, AllLedgerEntries.LedgerName, AllLedgerEntries.Amount{inv_fields}</FETCH>
           </COLLECTION>
           <SYSTEM TYPE="Formulae" NAME="VchTypeFilter">{formula}</SYSTEM>
         </TDLMESSAGE>
@@ -2537,6 +2543,30 @@ def fetch_all_ledgers_statement_bulk(
                 amt = 0.0
             per_v_ledger[ln.lower()] = per_v_ledger.get(ln.lower(), 0.0) + amt
 
+        inv_blocks_v = re.findall(r"<(?:ALL)?INVENTORYENTRIES\.LIST\b[^>]*>(.*?)</(?:ALL)?INVENTORYENTRIES\.LIST>", v, re.DOTALL)
+        v_items = []
+        for ib in inv_blocks_v:
+            it_m = re.search(r"<STOCKITEMNAME[^>]*>([^<]+)</STOCKITEMNAME>", ib)
+            if not it_m:
+                continue
+            qty_m = re.search(r"<ACTUALQTY[^>]*>([^<]+)</ACTUALQTY>", ib) or re.search(r"<BILLEDQTY[^>]*>([^<]+)</BILLEDQTY>", ib)
+            rate_m = re.search(r"<RATE[^>]*>([^<]+)</RATE>", ib)
+            amt_m = re.search(r"<AMOUNT[^>]*>([^<]+)</AMOUNT>", ib)
+            q_val, q_unit = parse_qty_and_unit(qty_m.group(1) if qty_m else "1 pcs", "pcs")
+            r_val = _safe_float(rate_m.group(1)) if rate_m else 0.0
+            a_val = round(abs(_safe_float(amt_m.group(1))), 2) if amt_m else 0.0
+            if r_val == 0 and abs(q_val) > 0 and a_val > 0:
+                r_val = round(a_val / abs(q_val), 2)
+            v_items.append(
+                {
+                    "item_name": clean_xml_text(it_m.group(1)),
+                    "qty": round(abs(q_val), 4),
+                    "unit": q_unit or "pcs",
+                    "rate": round(abs(r_val), 2),
+                    "amount": a_val,
+                }
+            )
+
         for ln_low, signed_amt in per_v_ledger.items():
             if ln_low not in ledgers_map or abs(signed_amt) < 0.005:
                 continue
@@ -2553,13 +2583,17 @@ def fetch_all_ledgers_statement_bulk(
                     "narration": v_narr,
                     "debit": debit,
                     "credit": credit,
+                    "items": v_items,
                 }
             )
 
     summaries = []
     all_rows = []
+    grouped_ledgers = []
     for ldata in sorted(ledgers_map.values(), key=lambda x: x["ledger_name"].lower()):
         entries = sorted(ldata["entries"], key=lambda x: (x["date"], x["voucher_number"]))
+        if not include_empty and not entries:
+            continue
         t_dr = round(sum(e["debit"] for e in entries), 2)
         t_cr = round(sum(e["credit"] for e in entries), 2)
         if ldata["has_close"]:
@@ -2567,33 +2601,34 @@ def fetch_all_ledgers_statement_bulk(
         else:
             opening_val = round(ldata["raw_open"], 2)
         running = opening_val
+        enriched_entries = []
         for e in entries:
             running = round(running - e["debit"] + e["credit"], 2)
-            all_rows.append(
-                {
-                    "ledger_name": ldata["ledger_name"],
-                    "parent": ldata["parent"],
-                    **e,
-                    "balance": round(abs(running), 2),
-                    "balance_type": "Dr" if running < 0 else "Cr",
-                }
-            )
-        summaries.append(
-            {
+            row = {
                 "ledger_name": ldata["ledger_name"],
                 "parent": ldata["parent"],
-                "gstin": ldata["gstin"],
-                "phone": ldata["phone"],
-                "email": ldata["email"],
-                "opening_abs": round(abs(opening_val), 2),
-                "opening_type": "Dr" if opening_val < 0 else "Cr",
-                "total_debit": t_dr,
-                "total_credit": t_cr,
-                "closing_abs": round(abs(running), 2),
-                "closing_type": "Dr" if running < 0 else "Cr",
-                "voucher_count": len(entries),
+                **e,
+                "balance": round(abs(running), 2),
+                "balance_type": "Dr" if running < 0 else "Cr",
             }
-        )
+            all_rows.append(row)
+            enriched_entries.append(row)
+        summary_obj = {
+            "ledger_name": ldata["ledger_name"],
+            "parent": ldata["parent"],
+            "gstin": ldata["gstin"],
+            "phone": ldata["phone"],
+            "email": ldata["email"],
+            "opening_abs": round(abs(opening_val), 2),
+            "opening_type": "Dr" if opening_val < 0 else "Cr",
+            "total_debit": t_dr,
+            "total_credit": t_cr,
+            "closing_abs": round(abs(running), 2),
+            "closing_type": "Dr" if running < 0 else "Cr",
+            "voucher_count": len(entries),
+        }
+        summaries.append(summary_obj)
+        grouped_ledgers.append({**summary_obj, "entries": enriched_entries})
 
     return {
         "company": company_name,
@@ -2602,6 +2637,7 @@ def fetch_all_ledgers_statement_bulk(
         "group_filter": grp or "All",
         "summaries": summaries,
         "entries": all_rows,
+        "grouped_ledgers": grouped_ledgers,
     }
 
 
@@ -2609,6 +2645,7 @@ def fetch_all_items_statement_bulk(
     from_date: Optional[str] = None,
     to_date: Optional[str] = None,
     group_filter: Optional[str] = None,
+    include_empty: bool = False,
 ) -> dict:
     """
     Bulk-fetches summary + inward/outward movement lines for ALL stock items
@@ -2674,6 +2711,8 @@ def fetch_all_items_statement_bulk(
     all_rows = []
     for idata in sorted(items_map.values(), key=lambda x: x["item_name"].lower()):
         entries = sorted(idata["entries"], key=lambda x: (x["date"], x["voucher_number"]))
+        if not include_empty and not entries:
+            continue
         in_qty = round(sum(e["inward_qty"] for e in entries), 4)
         in_val = round(sum(e["inward_amount"] for e in entries), 2)
         out_qty = round(sum(e["outward_qty"] for e in entries), 4)

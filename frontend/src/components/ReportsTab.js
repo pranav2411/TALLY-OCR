@@ -27,6 +27,7 @@ export default function ReportsTab() {
   const [ledgerData, setLedgerData] = useState(null);
   const [loadingLedger, setLoadingLedger] = useState(false);
   const [downloadingAllLedgers, setDownloadingAllLedgers] = useState(false);
+  const [includeEmptyLedgers, setIncludeEmptyLedgers] = useState(false);
   const [ledgerError, setLedgerError] = useState("");
 
   const [stockItems, setStockItems] = useState([]);
@@ -36,6 +37,7 @@ export default function ReportsTab() {
   const [itemData, setItemData] = useState(null);
   const [loadingItem, setLoadingItem] = useState(false);
   const [downloadingAllItems, setDownloadingAllItems] = useState(false);
+  const [includeEmptyItems, setIncludeEmptyItems] = useState(false);
   const [itemError, setItemError] = useState("");
 
   async function loadReport(f = fromDate, t = toDate) {
@@ -490,12 +492,21 @@ export default function ReportsTab() {
               <option value="Bank Accounts">Bank Accounts</option>
               <option value="Indirect Expenses">Indirect Expenses</option>
             </select>
+            <label className="inline-flex items-center gap-1.5 font-mono text-[11px] text-muted cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includeEmptyLedgers}
+                onChange={(e) => setIncludeEmptyLedgers(e.target.checked)}
+                className="h-3.5 w-3.5 accent-foreground"
+              />
+              <span>Include 0-activity</span>
+            </label>
             <button
               type="button"
               disabled={downloadingAllLedgers}
               onClick={() =>
                 downloadReportFile(
-                  `/api/reports/all-ledgers/excel?from_date=${encodeURIComponent(ledgerFrom)}&to_date=${encodeURIComponent(ledgerTo)}&group=${encodeURIComponent(ledgerGroup)}`,
+                  `/api/reports/all-ledgers/excel?from_date=${encodeURIComponent(ledgerFrom)}&to_date=${encodeURIComponent(ledgerTo)}&group=${encodeURIComponent(ledgerGroup)}&include_empty=${includeEmptyLedgers}`,
                   `All_Ledgers_${ledgerFrom}_to_${ledgerTo}.xlsx`,
                   setLedgerError,
                   setDownloadingAllLedgers
@@ -717,12 +728,21 @@ export default function ReportsTab() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 font-mono text-[11px] text-muted cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includeEmptyItems}
+                onChange={(e) => setIncludeEmptyItems(e.target.checked)}
+                className="h-3.5 w-3.5 accent-foreground"
+              />
+              <span>Include 0-movement</span>
+            </label>
             <button
               type="button"
               disabled={downloadingAllItems}
               onClick={() =>
                 downloadReportFile(
-                  `/api/reports/all-items/excel?from_date=${encodeURIComponent(itemFrom)}&to_date=${encodeURIComponent(itemTo)}`,
+                  `/api/reports/all-items/excel?from_date=${encodeURIComponent(itemFrom)}&to_date=${encodeURIComponent(itemTo)}&include_empty=${includeEmptyItems}`,
                   `All_Stock_Items_${itemFrom}_to_${itemTo}.xlsx`,
                   setItemError,
                   setDownloadingAllItems

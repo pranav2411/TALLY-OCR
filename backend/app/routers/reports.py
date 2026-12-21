@@ -820,55 +820,133 @@ def download_item_statement_excel(
     )
 
 
+def _autofit_ws(ws):
+    for col in ws.columns:
+        max_len = 0
+        col_letter = col[0].column_letter
+        for cell in col:
+            val = str(cell.value or "")
+            if len(val) > max_len:
+                max_len = len(val)
+        ws.column_dimensions[col_letter].width = min(max(max_len + 3, 10), 48)
+
+
 @router.get("/all-ledgers/excel")
 def download_all_ledgers_excel(
     from_date: Optional[str] = None,
     to_date: Optional[str] = None,
     group: Optional[str] = None,
+    include_empty: bool = False,
 ):
     from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
     from app.services.tally_service import fetch_all_ledgers_statement_bulk
 
     today = datetime.now().strftime("%Y-%m-%d")
     f_date = from_date or f"{today[:7]}-01"
     t_date = to_date or today
     try:
-        data = fetch_all_ledgers_statement_bulk(from_date=f_date, to_date=t_date, group_filter=group)
+        data = fetch_all_ledgers_statement_bulk(
+            from_date=f_date,
+            to_date=t_date,
+            group_filter=group,
+            include_empty=include_empty,
+        )
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Could not fetch all ledgers report from Tally: {e}")
 
     wb = Workbook()
-    ws_sum = wb.active
-    ws_sum.title = "Ledger Summary"
+    bold_font = Font(bold=True)
+    header_fill = PatternFill(start_color="EFEFEF", end_color="EFEFEF", fill_type="solid")
+    ledger_fill = PatternFill(start_color="FCEEE8", end_color="FCEEE8", fill_type="solid")
+
+    # Sheet 1: Grouped by Ledger with Item-Wise Purchase/Sales Details
+    ws_grp = wb.active
+    ws_grp.title = "Party & Item Statement"
+    ws_grp.append(["Company", data["company"], "Group", data["group_filter"], "Period", f"{_dmy(f_date)} to {_dmy(t_date)}"])
+    ws_grp.append([])
+    ws_grp.append([
+        "Ledger / Date", "Voucher #", "Voucher Type", "Item Name / Particulars",
+        "Qty", "Unit", "Rate (Price)", "Item Amount",
+        "Debit (INR)", "Credit (INR)", "Running Balance",
+    ])
+    for cell in ws_grp[3]:
+        cell.font = bold_font
+        cell.fill = header_fill
+
+    for lobj in data.get("grouped_ledgers", []):
+        ws_grp.append([
+            f"LEDGER: {lobj['ledger_name']}",
+            lobj["parent"],
+            f"{lobj['voucher_count']} voucher(s)",
+            f"Opening: {lobj['opening_abs']:,.2f} {lobj['opening_type']}",
+            "", "", "", "",
+            lobj["total_debit"],
+            lobj["total_credit"],
+            f"Closing: {lobj['closing_abs']:,.2f} {lobj['closing_type']}",
+        ])
+        for cell in ws_grp[ws_grp.max_row]:
+            cell.font = bold_font
+            cell.fill = ledger_fill
+
+        if not lobj["entries"]:
+            ws_grp.append(["-", "-", "-", "No transactions in selected period", "", "", "", "", 0, 0, f"{lobj['closing_abs']:,.2f} {lobj['closing_type']}"])
+        else:
+            for e in lobj["entries"]:
+                items = e.get("items") or []
+                if items:
+                    for idx, it in enumerate(items):
+                        ws_grp.append([
+                            _dmy(e["date"]) if idx == 0 else "",
+                            e["voucher_number"] if idx == 0 else "",
+                            e["voucher_type"] if idx == 0 else "",
+                            it["item_name"],
+                            it["qty"],
+                            it["unit"],
+                            it["rate"],
+                            it["amount"],
+                            e["debit"] if idx == 0 else "",
+                            e["credit"] if idx == 0 else "",
+                            f"{e['balance']:,.2f} {e['balance_type']}" if idx == 0 else "",
+                        ])
+                else:
+                    ws_grp.append([
+                        _dmy(e["date"]),
+                        e["voucher_number"],
+                        e["voucher_type"],
+                        e["particulars"] + (f" ({e['narration']})" if e.get("narration") else ""),
+                        "", "", "", "",
+                        e["debit"],
+                        e["credit"],
+                        f"{e['balance']:,.2f} {e['balance_type']}",
+                    ])
+        ws_grp.append([])
+
+    _autofit_ws(ws_grp)
+
+    # Sheet 2: Ledger Summary
+    ws_sum = wb.create_sheet("Ledger Summary")
     ws_sum.append(["Company", data["company"], "Group", data["group_filter"], "Period", f"{_dmy(f_date)} to {_dmy(t_date)}"])
     ws_sum.append([])
     ws_sum.append([
-        "Ledger Name", "Group", "GSTIN", "Phone", "Email",
-        "Opening Balance", "Open Dr/Cr", "Total Debit", "Total Credit",
-        "Closing Balance", "Close Dr/Cr", "Vouchers",
+        "Ledger Name", "Group", "Opening Balance", "Open Dr/Cr",
+        "Total Debit", "Total Credit", "Closing Balance", "Close Dr/Cr", "Vouchers",
     ])
+    for cell in ws_sum[3]:
+        cell.font = bold_font
+        cell.fill = header_fill
     for s in data["summaries"]:
         ws_sum.append([
-            s["ledger_name"], s["parent"], s["gstin"], s["phone"], s["email"],
+            s["ledger_name"], s["parent"],
             s["opening_abs"], s["opening_type"], s["total_debit"], s["total_credit"],
             s["closing_abs"], s["closing_type"], s["voucher_count"],
         ])
-
-    ws_tx = wb.create_sheet("All Ledger Transactions")
-    ws_tx.append([
-        "Ledger Name", "Group", "Date", "Voucher #", "Voucher Type",
-        "Particulars", "Narration", "Debit", "Credit", "Balance", "Dr/Cr",
-    ])
-    for e in data["entries"]:
-        ws_tx.append([
-            e["ledger_name"], e["parent"], _dmy(e["date"]), e["voucher_number"], e["voucher_type"],
-            e["particulars"], e["narration"], e["debit"], e["credit"], e["balance"], e["balance_type"],
-        ])
+    _autofit_ws(ws_sum)
 
     out = BytesIO()
     wb.save(out)
     safe_grp = "".join(c if c.isalnum() or c in "-_" else "_" for c in (data["group_filter"] or "All"))[:30]
-    filename = f"All_Ledgers_{safe_grp}_{f_date}_to_{t_date}.xlsx"
+    filename = f"All_Ledgers_{safe_grp}_{_dmy(f_date)}_to_{_dmy(t_date)}.xlsx"
     return Response(
         content=out.getvalue(),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -881,6 +959,7 @@ def download_all_items_excel(
     from_date: Optional[str] = None,
     to_date: Optional[str] = None,
     group: Optional[str] = None,
+    include_empty: bool = False,
 ):
     from openpyxl import Workbook
     from app.services.tally_service import fetch_all_items_statement_bulk
@@ -889,7 +968,12 @@ def download_all_items_excel(
     f_date = from_date or f"{today[:7]}-01"
     t_date = to_date or today
     try:
-        data = fetch_all_items_statement_bulk(from_date=f_date, to_date=t_date, group_filter=group)
+        data = fetch_all_items_statement_bulk(
+            from_date=f_date,
+            to_date=t_date,
+            group_filter=group,
+            include_empty=include_empty,
+        )
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Could not fetch all stock items report from Tally: {e}")
 
@@ -911,6 +995,7 @@ def download_all_items_excel(
             s["total_outward_qty"], s["total_outward_value"],
             s["closing_qty"], s["tally_closing_value"], s["movement_count"],
         ])
+    _autofit_ws(ws_sum)
 
     ws_mv = wb.create_sheet("All Item Movements")
     ws_mv.append([
@@ -926,11 +1011,12 @@ def download_all_items_excel(
             e["inward_qty"], e["inward_rate"], e["inward_amount"],
             e["outward_qty"], e["outward_rate"], e["outward_amount"], e["balance_qty"],
         ])
+    _autofit_ws(ws_mv)
 
     out = BytesIO()
     wb.save(out)
     safe_grp = "".join(c if c.isalnum() or c in "-_" else "_" for c in (data["group_filter"] or "All"))[:30]
-    filename = f"All_Stock_Items_{safe_grp}_{f_date}_to_{t_date}.xlsx"
+    filename = f"All_Stock_Items_{safe_grp}_{_dmy(f_date)}_to_{_dmy(t_date)}.xlsx"
     return Response(
         content=out.getvalue(),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
