@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, Eye, FileSpreadsheet, Plus, Printer, Send, Trash2 } from "lucide-react";
 import { apiFetch, downloadModuleExcel, formatDateDMY, formatINR } from "@/lib/api";
+import DateInput from "@/components/DateInput";
 import SearchableInput from "@/components/SearchableInput";
 import { useUiDialog } from "@/components/UiDialogProvider";
 import TallyDocumentModal from "@/components/TallyDocumentModal";
@@ -132,7 +133,7 @@ export default function ProformaInvoicesTab({ boms = [] }) {
             </div>
             <div>
               <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">PI Date</label>
-              <input type="date" value={piDate} onChange={(e) => setPiDate(e.target.value)} className="mt-1 w-full border border-border bg-background px-3 py-2 font-mono text-xs focus:border-foreground focus:outline-none" />
+              <DateInput value={piDate} onChange={(e) => setPiDate(e.target.value)} className="mt-1 w-full border border-border bg-background px-3 py-2 font-mono text-xs focus:border-foreground focus:outline-none" />
             </div>
             <div>
               <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">Customer / Party</label>

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Download, FileSpreadsheet, FileUp, RefreshCw } from "lucide-react";
 import { apiFetch, formatDateDMY, formatINR } from "@/lib/api";
 import SearchableInput from "@/components/SearchableInput";
+import DateInput from "@/components/DateInput";
 
 export default function ReportsTab() {
   const today = new Date().toISOString().slice(0, 10);
@@ -228,20 +229,18 @@ export default function ReportsTab() {
         <div className="mt-4 flex flex-wrap items-end gap-3">
           <div>
             <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">From Date</label>
-            <input
-              type="date"
+            <DateInput
               value={fromDate}
               onChange={(e) => setFromDate(e.target.value)}
-              className="mt-1 border border-border bg-background px-3 py-1.5 font-mono text-xs"
+              className="mt-1 w-36 border border-border bg-background px-3 py-1.5 font-mono text-xs"
             />
           </div>
           <div>
             <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">To Date</label>
-            <input
-              type="date"
+            <DateInput
               value={toDate}
               onChange={(e) => setToDate(e.target.value)}
-              className="mt-1 border border-border bg-background px-3 py-1.5 font-mono text-xs"
+              className="mt-1 w-36 border border-border bg-background px-3 py-1.5 font-mono text-xs"
             />
           </div>
           <button
@@ -572,20 +571,18 @@ export default function ReportsTab() {
           </div>
           <div>
             <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">From</label>
-            <input
-              type="date"
+            <DateInput
               value={ledgerFrom}
               onChange={(e) => setLedgerFrom(e.target.value)}
-              className="mt-1 border border-border bg-background px-2.5 py-2 font-mono text-xs text-foreground focus:border-foreground focus:outline-none"
+              className="mt-1 w-36 border border-border bg-background px-2.5 py-2 font-mono text-xs text-foreground focus:border-foreground focus:outline-none"
             />
           </div>
           <div>
             <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">To</label>
-            <input
-              type="date"
+            <DateInput
               value={ledgerTo}
               onChange={(e) => setLedgerTo(e.target.value)}
-              className="mt-1 border border-border bg-background px-2.5 py-2 font-mono text-xs text-foreground focus:border-foreground focus:outline-none"
+              className="mt-1 w-36 border border-border bg-background px-2.5 py-2 font-mono text-xs text-foreground focus:border-foreground focus:outline-none"
             />
           </div>
           <button
@@ -779,20 +776,18 @@ export default function ReportsTab() {
           </div>
           <div>
             <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">From</label>
-            <input
-              type="date"
+            <DateInput
               value={itemFrom}
               onChange={(e) => setItemFrom(e.target.value)}
-              className="mt-1 border border-border bg-background px-2.5 py-2 font-mono text-xs text-foreground focus:border-foreground focus:outline-none"
+              className="mt-1 w-36 border border-border bg-background px-2.5 py-2 font-mono text-xs text-foreground focus:border-foreground focus:outline-none"
             />
           </div>
           <div>
             <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">To</label>
-            <input
-              type="date"
+            <DateInput
               value={itemTo}
               onChange={(e) => setItemTo(e.target.value)}
-              className="mt-1 border border-border bg-background px-2.5 py-2 font-mono text-xs text-foreground focus:border-foreground focus:outline-none"
+              className="mt-1 w-36 border border-border bg-background px-2.5 py-2 font-mono text-xs text-foreground focus:border-foreground focus:outline-none"
             />
           </div>
           <button

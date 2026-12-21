@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { FileSpreadsheet, Plus, Printer, RefreshCw, Send, Trash2, CheckCircle2, AlertCircle, X } from "lucide-react";
 import { apiFetch, downloadModuleExcel, formatDateDMY, formatINR } from "@/lib/api";
+import DateInput from "@/components/DateInput";
 import SearchableInput from "@/components/SearchableInput";
 import { useUiDialog } from "@/components/UiDialogProvider";
 import TallyDocumentModal from "@/components/TallyDocumentModal";
@@ -217,7 +218,7 @@ export default function PurchaseOrdersTab({ stockItems, prefillItem }) {
             </div>
             <div>
               <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">PO Date</label>
-              <input type="date" value={poDate} onChange={(e) => setPoDate(e.target.value)} className="mt-1 w-full border border-border bg-background px-3 py-2 font-mono text-xs focus:border-foreground focus:outline-none" />
+              <DateInput value={poDate} onChange={(e) => setPoDate(e.target.value)} className="mt-1 w-full border border-border bg-background px-3 py-2 font-mono text-xs focus:border-foreground focus:outline-none" />
             </div>
             <div>
               <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">Supplier (Tally Ledger)</label>

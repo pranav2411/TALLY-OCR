@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, FileSpreadsheet, Plus, Printer, RefreshCw, Send, Trash2, X } from "lucide-react";
 import { apiFetch, downloadModuleExcel, formatDateDMY, formatINR } from "@/lib/api";
+import DateInput from "@/components/DateInput";
 import SearchableInput from "@/components/SearchableInput";
 import { useUiDialog } from "@/components/UiDialogProvider";
 import TallyDocumentModal from "@/components/TallyDocumentModal";
@@ -230,7 +231,7 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
             </div>
             <div>
               <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">Invoice Date</label>
-              <input type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} className="mt-1 w-full border border-border bg-background px-3 py-2 font-mono text-xs focus:border-foreground focus:outline-none" />
+              <DateInput value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} className="mt-1 w-full border border-border bg-background px-3 py-2 font-mono text-xs focus:border-foreground focus:outline-none" />
             </div>
             <div>
               <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">Customer (Tally Ledger)</label>

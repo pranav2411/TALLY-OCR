@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Camera, CheckCircle2, FileUp, Link2, Plus, Send, Trash2 } from "lucide-react";
 import { apiFetch, formatDateDMY, formatINR } from "@/lib/api";
+import DateInput from "@/components/DateInput";
 import SearchableInput from "@/components/SearchableInput";
 import DocumentCropperPreview from "@/components/DocumentCropperPreview";
 import { useUiDialog } from "@/components/UiDialogProvider";
@@ -432,7 +433,7 @@ export default function OcrInvoicesTab({ stockItems = [], onChanged }) {
             </div>
             <div>
               <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">Invoice Date</label>
-              <input type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} className="mt-1 w-full border border-border bg-background px-3 py-2 font-mono text-xs" />
+              <DateInput value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} className="mt-1 w-full border border-border bg-background px-3 py-2 font-mono text-xs" />
             </div>
             <div>
               <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">Vendor Name</label>

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, CheckCircle2, FileSpreadsheet, RefreshCw, Send, Trash2 } from "lucide-react";
 import { apiFetch, downloadModuleExcel, formatDateDMY, formatINR } from "@/lib/api";
 import { useUiDialog } from "@/components/UiDialogProvider";
+import DateInput from "@/components/DateInput";
 
 export default function PaymentsTab() {
   const { showAlert, showConfirm } = useUiDialog();
@@ -137,20 +138,18 @@ export default function PaymentsTab() {
         <div className="flex flex-wrap items-end gap-2">
           <div>
             <label className="block font-mono text-[10px] uppercase text-muted">From</label>
-            <input
-              type="date"
+            <DateInput
               value={fromDate}
               onChange={(e) => setFromDate(e.target.value)}
-              className="mt-1 border border-border bg-background px-2.5 py-1.5 font-mono text-xs text-foreground"
+              className="mt-1 w-36 border border-border bg-background px-2.5 py-1.5 font-mono text-xs text-foreground"
             />
           </div>
           <div>
             <label className="block font-mono text-[10px] uppercase text-muted">To (As Of)</label>
-            <input
-              type="date"
+            <DateInput
               value={toDate}
               onChange={(e) => setToDate(e.target.value)}
-              className="mt-1 border border-border bg-background px-2.5 py-1.5 font-mono text-xs text-foreground"
+              className="mt-1 w-36 border border-border bg-background px-2.5 py-1.5 font-mono text-xs text-foreground"
             />
           </div>
           <button
@@ -308,7 +307,7 @@ export default function PaymentsTab() {
             </div>
             <div>
               <label className="block font-mono text-[10px] uppercase text-muted">Date</label>
-              <input type="date" value={voucherDate} onChange={(e) => setVoucherDate(e.target.value)} className="mt-1 w-full border border-border bg-background px-3 py-2 font-mono text-xs" />
+              <DateInput value={voucherDate} onChange={(e) => setVoucherDate(e.target.value)} className="mt-1 w-full border border-border bg-background px-3 py-2 font-mono text-xs" />
             </div>
             <div>
               <label className="block font-mono text-[10px] uppercase text-muted">Party Name</label>
