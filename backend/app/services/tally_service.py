@@ -2341,7 +2341,22 @@ def fetch_tally_item_statement(
         if cv_m:
             info["tally_closing_value"] = round(abs(_safe_float(cv_m.group(1))), 2)
 
-    vch_xml = f"""<ENVELOPE>
+    from datetime import datetime as _dt, timedelta as _td
+
+    try:
+        d_start = _dt.strptime(from_date or f"{sv_from[:4]}-{sv_from[4:6]}-{sv_from[6:8]}", "%Y-%m-%d").date()
+        d_end = _dt.strptime(to_date or f"{sv_to[:4]}-{sv_to[4:6]}-{sv_to[6:8]}", "%Y-%m-%d").date()
+    except ValueError:
+        d_start = _dt.strptime(sv_from, "%Y%m%d").date()
+        d_end = _dt.strptime(sv_to, "%Y%m%d").date()
+
+    vouchers = []
+    cur = d_start
+    while cur <= d_end:
+        chunk_end = min(cur + _td(days=29), d_end)
+        c_from = cur.strftime("%Y%m%d")
+        c_to = chunk_end.strftime("%Y%m%d")
+        vch_xml = f"""<ENVELOPE>
   <HEADER>
     <VERSION>1</VERSION>
     <TALLYREQUEST>Export</TALLYREQUEST>
@@ -2353,8 +2368,8 @@ def fetch_tally_item_statement(
       <STATICVARIABLES>
         <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
         <SVCURRENTCOMPANY>{xml_escape(company_name)}</SVCURRENTCOMPANY>
-        <SVFROMDATE>{sv_from}</SVFROMDATE>
-        <SVTODATE>{sv_to}</SVTODATE>
+        <SVFROMDATE>{c_from}</SVFROMDATE>
+        <SVTODATE>{c_to}</SVTODATE>
       </STATICVARIABLES>
       <TDL>
         <TDLMESSAGE>
@@ -2367,9 +2382,10 @@ def fetch_tally_item_statement(
     </DESC>
   </BODY>
 </ENVELOPE>"""
+        raw_v = send_tally_request(vch_xml, timeout=25)
+        vouchers.extend(re.findall(r"<VOUCHER\b[^>]*>(.*?)</VOUCHER>", raw_v, re.DOTALL))
+        cur = chunk_end + _td(days=1)
 
-    raw_v = send_tally_request(vch_xml, timeout=60)
-    vouchers = re.findall(r"<VOUCHER\b[^>]*>(.*?)</VOUCHER>", raw_v, re.DOTALL)
     logger.info(
         "Item statement '%s' (%s..%s): item_blocks=%d open_qty=%s raw_vouchers=%d",
         target, sv_from, sv_to, len(i_blocks), info["opening_qty"], len(vouchers),
