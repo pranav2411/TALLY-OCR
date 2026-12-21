@@ -2417,82 +2417,34 @@ def fetch_all_ledgers_statement_bulk(
     sv_from = _iso_to_tally_date(from_date) or "20200401"
     sv_to = _iso_to_tally_date(to_date) or "20300331"
     grp = (group_filter or "").strip()
-    child_xml = (
-        f"\n            <CHILDOF>{xml_escape(grp)}</CHILDOF>\n            <BELONGSTO>Yes</BELONGSTO>"
-        if grp and grp.lower() != "all"
-        else ""
-    )
-
-    ledger_xml = f"""<ENVELOPE>
-  <HEADER>
-    <VERSION>1</VERSION>
-    <TALLYREQUEST>Export</TALLYREQUEST>
-    <TYPE>Collection</TYPE>
-    <ID>BulkLedgers</ID>
-  </HEADER>
-  <BODY>
-    <DESC>
-      <STATICVARIABLES>
-        <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
-        <SVCURRENTCOMPANY>{xml_escape(company_name)}</SVCURRENTCOMPANY>
-        <SVFROMDATE>{sv_from}</SVFROMDATE>
-        <SVTODATE>{sv_to}</SVTODATE>
-      </STATICVARIABLES>
-      <TDL>
-        <TDLMESSAGE>
-          <COLLECTION NAME="BulkLedgers" ISINITIALIZE="Yes">
-            <TYPE>Ledger</TYPE>{child_xml}
-            <FETCH>Name, Parent, ClosingBalance</FETCH>
-          </COLLECTION>
-        </TDLMESSAGE>
-      </TDL>
-    </DESC>
-  </BODY>
-</ENVELOPE>"""
-
-    raw_l = send_tally_request(ledger_xml, timeout=60)
-    l_blocks = re.findall(r'<LEDGER NAME="([^"]+)"[^>]*>(.*?)</LEDGER>', raw_l, re.DOTALL)
-    logger.info("BulkLedgers (%s..%s, group=%s): %d ledgers", sv_from, sv_to, grp or "all", len(l_blocks))
-
-    def _parse_bal(content: str, tag: str) -> Tuple[bool, float]:
-        bm = re.search(rf"<{tag}[^>]*>([^<]+)</{tag}>", content)
-        if not bm:
-            return False, 0.0
-        raw_bal = clean_xml_text(bm.group(1)).replace(",", "")
-        is_dr = "dr" in raw_bal.lower()
-        is_cr = "cr" in raw_bal.lower()
-        num_m = re.search(r"-?\d+(?:\.\d+)?", raw_bal)
-        if not num_m:
-            return True, 0.0
-        try:
-            val = float(num_m.group(0))
-            if is_dr:
-                return True, -abs(val)
-            if is_cr:
-                return True, abs(val)
-            return True, val
-        except ValueError:
-            return True, 0.0
+    # Use fetch_tally_ledgers() (without SVFROMDATE/SVTODATE on all 1101 ledgers, which hangs TallyPrime EDU)
+    base_ledgers = fetch_tally_ledgers(limit=5000)
+    logger.info("BulkLedgers via fetch_tally_ledgers: %d ledgers (group=%s)", len(base_ledgers), grp or "all")
 
     ledgers_map = {}
-    for lname, lcontent in l_blocks:
-        clean_name = clean_xml_text(lname)
+    grp_low = grp.lower()
+    for lrow in base_ledgers:
+        clean_name = (lrow.get("name") or "").strip()
         if not clean_name:
             continue
-        p_m = re.search(r"<PARENT[^>]*>([^<]+)</PARENT>", lcontent)
-        gst_m = re.search(r"<PARTYGSTIN[^>]*>([^<]+)</PARTYGSTIN>", lcontent)
-        ph_m = re.search(r"<LEDGERMOBILE[^>]*>([^<]+)</LEDGERMOBILE>", lcontent)
-        em_m = re.search(r"<EMAIL[^>]*>([^<]+)</EMAIL>", lcontent) or re.search(r"<LEDGEREMAIL[^>]*>([^<]+)</LEDGEREMAIL>", lcontent)
-        _, open_b = _parse_bal(lcontent, "OPENINGBALANCE")
-        has_close, close_b = _parse_bal(lcontent, "CLOSINGBALANCE")
+        parent = (lrow.get("parent") or "").strip()
+        if grp_low and grp_low != "all":
+            p_low = parent.lower()
+            if grp_low not in p_low and not (
+                grp_low == "sundry debtors" and "debtor" in p_low
+            ) and not (
+                grp_low == "sundry creditors" and "creditor" in p_low
+            ):
+                continue
+        close_b = float(lrow.get("closing_balance") or 0.0)
         ledgers_map[clean_name.lower()] = {
             "ledger_name": clean_name,
-            "parent": clean_xml_text(p_m.group(1)) if p_m else "",
-            "gstin": clean_xml_text(gst_m.group(1)) if gst_m else "",
-            "phone": clean_xml_text(ph_m.group(1)) if ph_m else "",
-            "email": clean_xml_text(em_m.group(1)) if em_m else "",
-            "raw_open": open_b,
-            "has_close": has_close,
+            "parent": parent,
+            "gstin": "",
+            "phone": "",
+            "email": "",
+            "raw_open": 0.0,
+            "has_close": True,
             "raw_close": close_b,
             "entries": [],
         }
