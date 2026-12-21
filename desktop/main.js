@@ -49,7 +49,7 @@ function checkHttpReady(url) {
   });
 }
 
-async function waitForBackend(healthUrl, timeoutMs = 15000) {
+async function waitForBackend(healthUrl, timeoutMs = 30000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     if (await checkHttpReady(healthUrl)) return true;
