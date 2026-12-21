@@ -962,6 +962,7 @@ def download_all_items_excel(
     include_empty: bool = False,
 ):
     from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
     from app.services.tally_service import fetch_all_items_statement_bulk
 
     today = datetime.now().strftime("%Y-%m-%d")
@@ -978,8 +979,66 @@ def download_all_items_excel(
         raise HTTPException(status_code=502, detail=f"Could not fetch all stock items report from Tally: {e}")
 
     wb = Workbook()
-    ws_sum = wb.active
-    ws_sum.title = "Stock Item Summary"
+    bold_font = Font(bold=True)
+    header_fill = PatternFill(start_color="EFEFEF", end_color="EFEFEF", fill_type="solid")
+    item_fill = PatternFill(start_color="FCEEE8", end_color="FCEEE8", fill_type="solid")
+
+    # Sheet 1: Grouped by Stock Item with Party, Qty, Rate & Amount
+    ws_grp = wb.active
+    ws_grp.title = "Item Movement Grouped"
+    ws_grp.append(["Company", data["company"], "Group", data["group_filter"], "Period", f"{_dmy(f_date)} to {_dmy(t_date)}"])
+    ws_grp.append([])
+    ws_grp.append([
+        "Item / Date", "Voucher #", "Voucher Type", "Party (Supplier / Customer)",
+        "In Qty", "In Rate", "In Amount",
+        "Out Qty", "Out Rate", "Out Amount", "Balance Qty",
+    ])
+    for cell in ws_grp[3]:
+        cell.font = bold_font
+        cell.fill = header_fill
+
+    for iobj in data.get("grouped_items", []):
+        unit = iobj["unit"] or "pcs"
+        ws_grp.append([
+            f"ITEM: {iobj['item_name']}",
+            iobj["parent"],
+            f"Unit: {unit} ({iobj['movement_count']})",
+            f"Opening: {iobj['opening_qty']:g} {unit}",
+            iobj["total_inward_qty"],
+            "",
+            iobj["total_inward_value"],
+            iobj["total_outward_qty"],
+            "",
+            iobj["total_outward_value"],
+            f"Closing: {iobj['closing_qty']:g} {unit}",
+        ])
+        for cell in ws_grp[ws_grp.max_row]:
+            cell.font = bold_font
+            cell.fill = item_fill
+
+        if not iobj["entries"]:
+            ws_grp.append(["-", "-", "-", "No movements in selected period", 0, "", 0, 0, "", 0, f"{iobj['closing_qty']:g} {unit}"])
+        else:
+            for e in iobj["entries"]:
+                ws_grp.append([
+                    _dmy(e["date"]),
+                    e["voucher_number"],
+                    e["voucher_type"],
+                    e["party_name"] + (f" ({e['narration']})" if e.get("narration") else ""),
+                    e["inward_qty"] if e["inward_qty"] else "",
+                    e["inward_rate"] if e["inward_rate"] else "",
+                    e["inward_amount"] if e["inward_amount"] else "",
+                    e["outward_qty"] if e["outward_qty"] else "",
+                    e["outward_rate"] if e["outward_rate"] else "",
+                    e["outward_amount"] if e["outward_amount"] else "",
+                    f"{e['balance_qty']:g} {unit}",
+                ])
+        ws_grp.append([])
+
+    _autofit_ws(ws_grp)
+
+    # Sheet 2: Stock Item Summary
+    ws_sum = wb.create_sheet("Stock Item Summary")
     ws_sum.append(["Company", data["company"], "Group", data["group_filter"], "Period", f"{_dmy(f_date)} to {_dmy(t_date)}"])
     ws_sum.append([])
     ws_sum.append([
@@ -988,6 +1047,9 @@ def download_all_items_excel(
         "Total Outward Qty", "Total Outward Value",
         "Closing Qty", "Tally Closing Value", "Movements",
     ])
+    for cell in ws_sum[3]:
+        cell.font = bold_font
+        cell.fill = header_fill
     for s in data["summaries"]:
         ws_sum.append([
             s["item_name"], s["parent"], s["unit"], s["opening_qty"],
@@ -996,22 +1058,6 @@ def download_all_items_excel(
             s["closing_qty"], s["tally_closing_value"], s["movement_count"],
         ])
     _autofit_ws(ws_sum)
-
-    ws_mv = wb.create_sheet("All Item Movements")
-    ws_mv.append([
-        "Stock Item", "Group", "Unit", "Date", "Voucher #", "Voucher Type",
-        "Party (Supplier / Customer)", "Reference", "Narration",
-        "Inward Qty", "Inward Rate", "Inward Amount",
-        "Outward Qty", "Outward Rate", "Outward Amount", "Balance Qty",
-    ])
-    for e in data["entries"]:
-        ws_mv.append([
-            e["item_name"], e["parent"], e["unit"], _dmy(e["date"]), e["voucher_number"], e["voucher_type"],
-            e["party_name"], e["reference"], e["narration"],
-            e["inward_qty"], e["inward_rate"], e["inward_amount"],
-            e["outward_qty"], e["outward_rate"], e["outward_amount"], e["balance_qty"],
-        ])
-    _autofit_ws(ws_mv)
 
     out = BytesIO()
     wb.save(out)

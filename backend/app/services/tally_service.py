@@ -2709,6 +2709,7 @@ def fetch_all_items_statement_bulk(
 
     summaries = []
     all_rows = []
+    grouped_items = []
     for idata in sorted(items_map.values(), key=lambda x: x["item_name"].lower()):
         entries = sorted(idata["entries"], key=lambda x: (x["date"], x["voucher_number"]))
         if not include_empty and not entries:
@@ -2719,32 +2720,33 @@ def fetch_all_items_statement_bulk(
         out_val = round(sum(e["outward_amount"] for e in entries), 2)
         open_qty = round(idata["tally_closing_qty"] - in_qty + out_qty, 4)
         running_qty = open_qty
+        enriched_entries = []
         for e in entries:
             running_qty = round(running_qty + e["inward_qty"] - e["outward_qty"], 4)
-            all_rows.append(
-                {
-                    "item_name": idata["item_name"],
-                    "parent": idata["parent"],
-                    "unit": idata["unit"],
-                    **e,
-                    "balance_qty": running_qty,
-                }
-            )
-        summaries.append(
-            {
+            row = {
                 "item_name": idata["item_name"],
                 "parent": idata["parent"],
                 "unit": idata["unit"],
-                "opening_qty": open_qty,
-                "total_inward_qty": in_qty,
-                "total_inward_value": in_val,
-                "total_outward_qty": out_qty,
-                "total_outward_value": out_val,
-                "closing_qty": round(running_qty, 4),
-                "tally_closing_value": idata["tally_closing_value"],
-                "movement_count": len(entries),
+                **e,
+                "balance_qty": running_qty,
             }
-        )
+            all_rows.append(row)
+            enriched_entries.append(row)
+        summary_obj = {
+            "item_name": idata["item_name"],
+            "parent": idata["parent"],
+            "unit": idata["unit"],
+            "opening_qty": open_qty,
+            "total_inward_qty": in_qty,
+            "total_inward_value": in_val,
+            "total_outward_qty": out_qty,
+            "total_outward_value": out_val,
+            "closing_qty": round(running_qty, 4),
+            "tally_closing_value": idata["tally_closing_value"],
+            "movement_count": len(entries),
+        }
+        summaries.append(summary_obj)
+        grouped_items.append({**summary_obj, "entries": enriched_entries})
 
     return {
         "company": company_name,
@@ -2753,4 +2755,5 @@ def fetch_all_items_statement_bulk(
         "group_filter": grp or "All",
         "summaries": summaries,
         "entries": all_rows,
+        "grouped_items": grouped_items,
     }
