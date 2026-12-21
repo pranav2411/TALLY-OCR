@@ -2528,15 +2528,18 @@ def fetch_all_ledgers_statement_bulk(
         <TDLMESSAGE>
           <COLLECTION NAME="BulkLedgerVouchers" ISINITIALIZE="Yes">
             <TYPE>Voucher</TYPE>
+            <FILTERS>AcctVchFilter</FILTERS>
             <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Narration, AllLedgerEntries.LedgerName, AllLedgerEntries.Amount</FETCH>
           </COLLECTION>
+          <SYSTEM TYPE="Formulae" NAME="AcctVchFilter">$$IsSales:$VoucherTypeName OR $$IsPurchase:$VoucherTypeName OR $$IsReceipt:$VoucherTypeName OR $$IsPayment:$VoucherTypeName OR $$IsJournal:$VoucherTypeName OR $$IsContra:$VoucherTypeName OR $$IsDebitNote:$VoucherTypeName OR $$IsCreditNote:$VoucherTypeName</SYSTEM>
         </TDLMESSAGE>
       </TDL>
     </DESC>
   </BODY>
 </ENVELOPE>"""
-        raw_v = send_tally_request(vch_xml, timeout=30)
-        vouchers.extend(re.findall(r"<VOUCHER\b[^>]*>(.*?)</VOUCHER>", raw_v, re.DOTALL))
+        raw_v = send_tally_request(vch_xml, timeout=45)
+        if "<LINEERROR>" not in raw_v:
+            vouchers.extend(re.findall(r"<VOUCHER\b[^>]*>(.*?)</VOUCHER>", raw_v, re.DOTALL))
         cur = chunk_end + _td(days=1)
 
     for v in vouchers:
