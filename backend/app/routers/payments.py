@@ -77,6 +77,7 @@ def sync_payments_from_tally(
 
     created = 0
     updated = 0
+    existing_vnums = {row[0] for row in db.query(PaymentReceipt.voucher_number).all()}
     for vlist, vtype_label in [(pay_vouchers, "PAYMENT"), (rct_vouchers, "RECEIPT")]:
         for v in vlist:
             v_num = (v.get("voucher_number") or "").strip()
@@ -86,7 +87,8 @@ def sync_payments_from_tally(
             if not v_num or not party or amt <= 0:
                 continue
             items = v.get("items") or []
-            bank_ledger = items[0]["item_name"] if items else "Cash / Bank"
+            raw_bank = (items[0].get("item_name") or "").strip() if items else ""
+            bank_ledger = raw_bank if raw_bank and raw_bank.lower() != "item" else "Cash / Bank"
             mode = "Cash" if "cash" in bank_ledger.lower() else "Bank"
 
             existing = (
@@ -107,9 +109,19 @@ def sync_payments_from_tally(
                 existing.tally_synced = True
                 updated += 1
             else:
+                unique_vnum = v_num
+                if unique_vnum in existing_vnums:
+                    unique_vnum = f"{vtype_label[:3]}-{v_num}"
+                if unique_vnum in existing_vnums:
+                    unique_vnum = f"{vtype_label[:3]}-{v_num}-{v_date}"
+                seq = 2
+                while unique_vnum in existing_vnums:
+                    unique_vnum = f"{vtype_label[:3]}-{v_num}-{v_date}-{seq}"
+                    seq += 1
+                existing_vnums.add(unique_vnum)
                 db.add(
                     PaymentReceipt(
-                        voucher_number=v_num,
+                        voucher_number=unique_vnum,
                         voucher_date=v_date or t_date,
                         voucher_type=vtype_label,
                         party_name=party,
