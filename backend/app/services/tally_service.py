@@ -2442,7 +2442,7 @@ def fetch_all_ledgers_statement_bulk(
         <TDLMESSAGE>
           <COLLECTION NAME="BulkLedgers" ISINITIALIZE="Yes">
             <TYPE>Ledger</TYPE>{child_xml}
-            <FETCH>Name, Parent, OpeningBalance, ClosingBalance, PartyGSTIN, LedgerMobile, Email</FETCH>
+            <FETCH>Name, Parent, ClosingBalance</FETCH>
           </COLLECTION>
         </TDLMESSAGE>
       </TDL>
@@ -2450,8 +2450,9 @@ def fetch_all_ledgers_statement_bulk(
   </BODY>
 </ENVELOPE>"""
 
-    raw_l = send_tally_request(ledger_xml, timeout=30)
+    raw_l = send_tally_request(ledger_xml, timeout=60)
     l_blocks = re.findall(r'<LEDGER NAME="([^"]+)"[^>]*>(.*?)</LEDGER>', raw_l, re.DOTALL)
+    logger.info("BulkLedgers (%s..%s, group=%s): %d ledgers", sv_from, sv_to, grp or "all", len(l_blocks))
 
     def _parse_bal(content: str, tag: str) -> Tuple[bool, float]:
         bm = re.search(rf"<{tag}[^>]*>([^<]+)</{tag}>", content)
@@ -2540,7 +2541,7 @@ def fetch_all_ledgers_statement_bulk(
   </BODY>
 </ENVELOPE>"""
         try:
-            raw_v = send_tally_request(vch_xml, timeout=30)
+            raw_v = send_tally_request(vch_xml, timeout=45)
             if "<LINEERROR>" not in raw_v:
                 found = re.findall(r"<VOUCHER\b[^>]*>(.*?)</VOUCHER>", raw_v, re.DOTALL)
                 vouchers.extend(found)
