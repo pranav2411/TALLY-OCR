@@ -2375,14 +2375,19 @@ def fetch_tally_item_statement(
         <TDLMESSAGE>
           <COLLECTION NAME="ItemVouchers" ISINITIALIZE="Yes">
             <TYPE>Voucher</TYPE>
-            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Reference, Narration, AllInventoryEntries.*</FETCH>
+            <FILTERS>InvVchFilter</FILTERS>
+            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Reference, Narration, AllInventoryEntries.StockItemName, AllInventoryEntries.ActualQty, AllInventoryEntries.BilledQty, AllInventoryEntries.Rate, AllInventoryEntries.Amount, AllInventoryEntries.IsDeemedPositive</FETCH>
           </COLLECTION>
+          <SYSTEM TYPE="Formulae" NAME="InvVchFilter">$$IsSales:$VoucherTypeName OR $$IsPurchase:$VoucherTypeName OR $$IsStockJrnl:$VoucherTypeName OR $$IsDebitNote:$VoucherTypeName OR $$IsCreditNote:$VoucherTypeName OR $$IsDelNote:$VoucherTypeName OR $$IsRcptNote:$VoucherTypeName</SYSTEM>
         </TDLMESSAGE>
       </TDL>
     </DESC>
   </BODY>
 </ENVELOPE>"""
-        raw_v = send_tally_request(vch_xml, timeout=25)
+        raw_v = send_tally_request(vch_xml, timeout=30)
+        if "<LINEERROR>" in raw_v:
+            logger.warning("ItemVouchers filter/fetch error for %s..%s, retrying unfiltered", c_from, c_to)
+            break
         vouchers.extend(re.findall(r"<VOUCHER\b[^>]*>(.*?)</VOUCHER>", raw_v, re.DOTALL))
         cur = chunk_end + _td(days=1)
 
