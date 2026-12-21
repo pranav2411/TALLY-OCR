@@ -59,9 +59,13 @@ def _serialize(row: PaymentReceipt) -> dict:
 
 
 @router.get("/outstanding")
-def get_outstanding(kind: str = "all"):
+def get_outstanding(
+    kind: str = "all",
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+):
     try:
-        data = fetch_tally_outstanding(kind=kind)
+        data = fetch_tally_outstanding(kind=kind, from_date=from_date, to_date=to_date)
         return {"source": "TALLY_LIVE", **data}
     except Exception as e:
         return {

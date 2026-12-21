@@ -1771,38 +1771,44 @@ def fetch_tally_vouchers(
     return results
 
 
-def fetch_tally_outstanding(kind: str = "all") -> dict:
+def fetch_tally_outstanding(
+    kind: str = "all",
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+) -> dict:
     """
-    Fetches Sundry Debtors (Receivable) and Sundry Creditors (Payable) balances from Tally.
+    Fetches Sundry Debtors (Receivable = Dr balance) and Sundry Creditors (Payable = Cr balance)
+    from Tally using CHILDOF + BELONGSTO (so sub-groups are included) and optional date range.
     """
     _, company_name, _, _ = get_runtime_tally_config()
-    receivables = []
-    payables = []
+    sv_from = _iso_to_tally_date(from_date) if from_date else ""
+    sv_to = _iso_to_tally_date(to_date) if to_date else ""
+    date_vars = ""
+    if sv_from:
+        date_vars += f"\n        <SVFROMDATE>{sv_from}</SVFROMDATE>"
+    if sv_to:
+        date_vars += f"\n        <SVTODATE>{sv_to}</SVTODATE>"
 
-    if kind in ("all", "receivable"):
-        debtors = _fetch_tally_parties("Sundry Debtors")
-        for d in debtors:
-            # Fetch closing balance via LedgerList or individual collection
-            pass
-
-    # Use Ledger collection with ClosingBalance for Sundry Debtors & Creditors
-    xml_req = f"""<ENVELOPE>
+    def _query_group(group_name: str) -> List[tuple]:
+        xml_req = f"""<ENVELOPE>
   <HEADER>
     <VERSION>1</VERSION>
     <TALLYREQUEST>Export</TALLYREQUEST>
     <TYPE>Collection</TYPE>
-    <ID>OutstandingLedgers</ID>
+    <ID>Outstanding_{xml_escape(group_name).replace(" ", "")}</ID>
   </HEADER>
   <BODY>
     <DESC>
       <STATICVARIABLES>
         <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
-        <SVCURRENTCOMPANY>{xml_escape(company_name)}</SVCURRENTCOMPANY>
+        <SVCURRENTCOMPANY>{xml_escape(company_name)}</SVCURRENTCOMPANY>{date_vars}
       </STATICVARIABLES>
       <TDL>
         <TDLMESSAGE>
-          <COLLECTION NAME="OutstandingLedgers" ISINITIALIZE="Yes">
+          <COLLECTION NAME="Outstanding_{xml_escape(group_name).replace(" ", "")}" ISINITIALIZE="Yes">
             <TYPE>Ledger</TYPE>
+            <CHILDOF>{xml_escape(group_name)}</CHILDOF>
+            <BELONGSTO>Yes</BELONGSTO>
             <FETCH>Name, Parent, ClosingBalance, PartyGSTIN, LedgerMobile</FETCH>
           </COLLECTION>
         </TDLMESSAGE>
@@ -1810,32 +1816,69 @@ def fetch_tally_outstanding(kind: str = "all") -> dict:
     </DESC>
   </BODY>
 </ENVELOPE>"""
-    raw_xml = send_tally_request(xml_req, timeout=25)
-    blocks = re.findall(r'<LEDGER NAME="([^"]+)"[^>]*>(.*?)</LEDGER>', raw_xml, re.DOTALL)
-    for name, content in blocks:
-        parent_m = re.search(r"<PARENT[^>]*>([^<]+)</PARENT>", content)
+        raw_xml = send_tally_request(xml_req, timeout=25)
+        return re.findall(r'<LEDGER NAME="([^"]+)"[^>]*>(.*?)</LEDGER>', raw_xml, re.DOTALL)
+
+    def _parse_bal(content: str) -> float:
         bal_m = re.search(r"<CLOSINGBALANCE[^>]*>([^<]+)</CLOSINGBALANCE>", content)
-        gst_m = re.search(r"<PARTYGSTIN[^>]*>([^<]+)</PARTYGSTIN>", content)
-        phone_m = re.search(r"<LEDGERMOBILE[^>]*>([^<]+)</LEDGERMOBILE>", content)
-        parent = clean_xml_text(parent_m.group(1)) if parent_m else ""
-        parent_low = parent.lower()
+        if not bal_m:
+            return 0.0
+        raw_bal = clean_xml_text(bal_m.group(1)).replace(",", "")
+        is_dr = "dr" in raw_bal.lower()
+        is_cr = "cr" in raw_bal.lower()
+        num_m = re.search(r"-?\d+(?:\.\d+)?", raw_bal)
+        if not num_m:
+            return 0.0
         try:
-            bal = float(bal_m.group(1).strip().replace(",", "")) if bal_m else 0.0
+            val = float(num_m.group(0))
+            if is_dr:
+                return -abs(val)
+            if is_cr:
+                return abs(val)
+            return val
         except ValueError:
-            bal = 0.0
-        if abs(bal) < 0.01:
-            continue
-        entry = {
-            "party_name": clean_xml_text(name),
-            "parent": parent,
-            "amount": round(abs(bal), 2),
-            "gstin": clean_xml_text(gst_m.group(1)) if gst_m else "",
-            "phone": clean_xml_text(phone_m.group(1)) if phone_m else "",
-        }
-        if "debtor" in parent_low:
-            receivables.append(entry)
-        elif "creditor" in parent_low:
-            payables.append(entry)
+            return 0.0
+
+    receivables = []
+    payables = []
+
+    if kind in ("all", "receivable"):
+        for name, content in _query_group("Sundry Debtors"):
+            bal = _parse_bal(content)
+            # In Tally: negative = Dr (customer owes us), positive = Cr (advance from customer)
+            if bal >= -0.01:
+                continue
+            parent_m = re.search(r"<PARENT[^>]*>([^<]+)</PARENT>", content)
+            gst_m = re.search(r"<PARTYGSTIN[^>]*>([^<]+)</PARTYGSTIN>", content)
+            phone_m = re.search(r"<LEDGERMOBILE[^>]*>([^<]+)</LEDGERMOBILE>", content)
+            receivables.append(
+                {
+                    "party_name": clean_xml_text(name),
+                    "parent": clean_xml_text(parent_m.group(1)) if parent_m else "Sundry Debtors",
+                    "amount": round(abs(bal), 2),
+                    "gstin": clean_xml_text(gst_m.group(1)) if gst_m else "",
+                    "phone": clean_xml_text(phone_m.group(1)) if phone_m else "",
+                }
+            )
+
+    if kind in ("all", "payable"):
+        for name, content in _query_group("Sundry Creditors"):
+            bal = _parse_bal(content)
+            # In Tally: positive = Cr (we owe vendor), negative = Dr (advance paid to vendor)
+            if bal <= 0.01:
+                continue
+            parent_m = re.search(r"<PARENT[^>]*>([^<]+)</PARENT>", content)
+            gst_m = re.search(r"<PARTYGSTIN[^>]*>([^<]+)</PARTYGSTIN>", content)
+            phone_m = re.search(r"<LEDGERMOBILE[^>]*>([^<]+)</LEDGERMOBILE>", content)
+            payables.append(
+                {
+                    "party_name": clean_xml_text(name),
+                    "parent": clean_xml_text(parent_m.group(1)) if parent_m else "Sundry Creditors",
+                    "amount": round(abs(bal), 2),
+                    "gstin": clean_xml_text(gst_m.group(1)) if gst_m else "",
+                    "phone": clean_xml_text(phone_m.group(1)) if phone_m else "",
+                }
+            )
 
     receivables.sort(key=lambda x: x["amount"], reverse=True)
     payables.sort(key=lambda x: x["amount"], reverse=True)

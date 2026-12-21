@@ -6,6 +6,13 @@ import { useUiDialog } from "@/components/UiDialogProvider";
 
 export default function PaymentsTab() {
   const { showAlert, showConfirm } = useUiDialog();
+  const today = new Date().toISOString().slice(0, 10);
+  const nowDate = new Date();
+  const fyStartYear = nowDate.getMonth() >= 3 ? nowDate.getFullYear() : nowDate.getFullYear() - 1;
+  const fyStart = `${fyStartYear}-04-01`;
+
+  const [fromDate, setFromDate] = useState(fyStart);
+  const [toDate, setToDate] = useState(today);
   const [outstanding, setOutstanding] = useState({
     source: "OFFLINE",
     receivables: [],
@@ -28,11 +35,15 @@ export default function PaymentsTab() {
   const [narration, setNarration] = useState("");
   const [pushToTally, setPushToTally] = useState(true);
 
-  async function loadAll(vType = voucherType) {
+  async function loadAll(vType = voucherType, f = fromDate, t = toDate) {
     setLoading(true);
+    const params = new URLSearchParams();
+    if (f) params.set("from_date", f);
+    if (t) params.set("to_date", t);
+    const qs = params.toString() ? `?${params.toString()}` : "";
     try {
       const [outRes, listRes, nextRes] = await Promise.all([
-        apiFetch("/api/payments/outstanding").catch(() => ({
+        apiFetch(`/api/payments/outstanding${qs}`).catch(() => ({
           source: "OFFLINE",
           receivables: [],
           payables: [],
@@ -115,6 +126,66 @@ export default function PaymentsTab() {
 
   return (
     <div className="space-y-6">
+      {/* Date Filter Bar for Receivables & Payables */}
+      <div className="flex flex-wrap items-end justify-between gap-3 border border-border bg-surface p-4">
+        <div>
+          <span className="font-mono text-[10px] uppercase tracking-wider text-accent">Tally Outstanding Filter</span>
+          <div className="text-xs text-muted">
+            Showing Dr balances in Sundry Debtors (To Collect) &amp; Cr balances in Sundry Creditors (To Pay)
+          </div>
+        </div>
+        <div className="flex flex-wrap items-end gap-2">
+          <div>
+            <label className="block font-mono text-[10px] uppercase text-muted">From</label>
+            <input
+              type="date"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+              className="mt-1 border border-border bg-background px-2.5 py-1.5 font-mono text-xs text-foreground"
+            />
+          </div>
+          <div>
+            <label className="block font-mono text-[10px] uppercase text-muted">To (As Of)</label>
+            <input
+              type="date"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+              className="mt-1 border border-border bg-background px-2.5 py-1.5 font-mono text-xs text-foreground"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setFromDate(fyStart);
+              setToDate(today);
+              loadAll(voucherType, fyStart, today);
+            }}
+            className="border border-border bg-background px-2.5 py-1.5 font-mono text-xs text-foreground hover:border-foreground"
+          >
+            This FY
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setFromDate("");
+              setToDate("");
+              loadAll(voucherType, "", "");
+            }}
+            className="border border-border bg-background px-2.5 py-1.5 font-mono text-xs text-foreground hover:border-foreground"
+          >
+            All Time
+          </button>
+          <button
+            type="button"
+            onClick={() => loadAll(voucherType, fromDate, toDate)}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 bg-foreground px-3.5 py-1.5 font-mono text-xs font-medium text-surface hover:bg-accent disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} /> APPLY
+          </button>
+        </div>
+      </div>
+
       {/* Tally Outstanding Summary */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="border border-border bg-surface p-5">
