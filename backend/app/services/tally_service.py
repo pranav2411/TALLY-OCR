@@ -1682,12 +1682,12 @@ def fetch_tally_vouchers(
         if to_date and v_date_iso and v_date_iso > to_date:
             continue
 
-        inv_blocks = re.findall(r"<(?:ALL)?INVENTORYENTRIES\.LIST>(.*?)</(?:ALL)?INVENTORYENTRIES\.LIST>", v, re.DOTALL)
+        inv_blocks = re.findall(r"<(?:ALL)?INVENTORYENTRIES\.LIST\b[^>]*>(.*?)</(?:ALL)?INVENTORYENTRIES\.LIST>", v, re.DOTALL)
         items = []
         inv_subtotal = 0.0
         for ib in inv_blocks:
             it_m = re.search(r"<STOCKITEMNAME[^>]*>([^<]+)</STOCKITEMNAME>", ib)
-            qty_m = re.search(r"<ACTUALQTY[^>]*>([^<]+)</ACTUALQTY>", ib)
+            qty_m = re.search(r"<ACTUALQTY[^>]*>([^<]+)</ACTUALQTY>", ib) or re.search(r"<BILLEDQTY[^>]*>([^<]+)</BILLEDQTY>", ib)
             amt_m = re.search(r"<AMOUNT[^>]*>([^<]+)</AMOUNT>", ib)
             rate_m = re.search(r"<RATE[^>]*>([^<]+)</RATE>", ib)
             qty, unit = parse_qty_and_unit(qty_m.group(1) if qty_m else "1 pcs")
@@ -2296,6 +2296,10 @@ def fetch_tally_item_statement(
 
     purchase_vouchers = fetch_tally_vouchers("purchase", from_date=from_date, to_date=to_date, limit=2000)
     sales_vouchers = fetch_tally_vouchers("sales", from_date=from_date, to_date=to_date, limit=2000)
+    logger.info(
+        "Item statement '%s' (%s..%s): purchases=%d sales=%d",
+        target, from_date, to_date, len(purchase_vouchers), len(sales_vouchers),
+    )
 
     entries = []
     for vlist, is_inward in [(purchase_vouchers, True), (sales_vouchers, False)]:
