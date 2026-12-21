@@ -2496,51 +2496,56 @@ def fetch_all_ledgers_statement_bulk(
             "entries": [],
         }
 
-    try:
-        d_start = _dt.strptime(from_date or f"{sv_from[:4]}-{sv_from[4:6]}-{sv_from[6:8]}", "%Y-%m-%d").date()
-        d_end = _dt.strptime(to_date or f"{sv_to[:4]}-{sv_to[4:6]}-{sv_to[6:8]}", "%Y-%m-%d").date()
-    except ValueError:
-        d_start = _dt.strptime(sv_from, "%Y%m%d").date()
-        d_end = _dt.strptime(sv_to, "%Y%m%d").date()
+    vch_formulas = [
+        ("Sales", "$$IsSales:$VoucherTypeName"),
+        ("Purchase", "$$IsPurchase:$VoucherTypeName"),
+        ("Receipt", "$$IsReceipt:$VoucherTypeName"),
+        ("Payment", "$$IsPayment:$VoucherTypeName"),
+        ("Journal", "$$IsJournal:$VoucherTypeName"),
+        ("Contra", "$$IsContra:$VoucherTypeName"),
+    ]
+    if grp.lower() == "sundry debtors":
+        vch_formulas = [v for v in vch_formulas if v[0] in ("Sales", "Receipt", "Journal")]
+    elif grp.lower() == "sundry creditors":
+        vch_formulas = [v for v in vch_formulas if v[0] in ("Purchase", "Payment", "Journal")]
 
     vouchers = []
-    cur = d_start
-    while cur <= d_end:
-        chunk_end = min(cur + _td(days=29), d_end)
-        c_from = cur.strftime("%Y%m%d")
-        c_to = chunk_end.strftime("%Y%m%d")
+    for vlabel, formula in vch_formulas:
         vch_xml = f"""<ENVELOPE>
   <HEADER>
     <VERSION>1</VERSION>
     <TALLYREQUEST>Export</TALLYREQUEST>
     <TYPE>Collection</TYPE>
-    <ID>BulkLedgerVouchers</ID>
+    <ID>BulkLedger_{vlabel}</ID>
   </HEADER>
   <BODY>
     <DESC>
       <STATICVARIABLES>
         <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
         <SVCURRENTCOMPANY>{xml_escape(company_name)}</SVCURRENTCOMPANY>
-        <SVFROMDATE>{c_from}</SVFROMDATE>
-        <SVTODATE>{c_to}</SVTODATE>
+        <SVFROMDATE>{sv_from}</SVFROMDATE>
+        <SVTODATE>{sv_to}</SVTODATE>
       </STATICVARIABLES>
       <TDL>
         <TDLMESSAGE>
-          <COLLECTION NAME="BulkLedgerVouchers" ISINITIALIZE="Yes">
+          <COLLECTION NAME="BulkLedger_{vlabel}" ISINITIALIZE="Yes">
             <TYPE>Voucher</TYPE>
-            <FILTERS>AcctVchFilter</FILTERS>
-            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Narration, AllLedgerEntries.LedgerName, AllLedgerEntries.Amount</FETCH>
+            <FILTERS>VchTypeFilter</FILTERS>
+            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Narration, AllLedgerEntries.*</FETCH>
           </COLLECTION>
-          <SYSTEM TYPE="Formulae" NAME="AcctVchFilter">$$IsSales:$VoucherTypeName OR $$IsPurchase:$VoucherTypeName OR $$IsReceipt:$VoucherTypeName OR $$IsPayment:$VoucherTypeName OR $$IsJournal:$VoucherTypeName OR $$IsContra:$VoucherTypeName OR $$IsDebitNote:$VoucherTypeName OR $$IsCreditNote:$VoucherTypeName</SYSTEM>
+          <SYSTEM TYPE="Formulae" NAME="VchTypeFilter">{formula}</SYSTEM>
         </TDLMESSAGE>
       </TDL>
     </DESC>
   </BODY>
 </ENVELOPE>"""
-        raw_v = send_tally_request(vch_xml, timeout=45)
-        if "<LINEERROR>" not in raw_v:
-            vouchers.extend(re.findall(r"<VOUCHER\b[^>]*>(.*?)</VOUCHER>", raw_v, re.DOTALL))
-        cur = chunk_end + _td(days=1)
+        try:
+            raw_v = send_tally_request(vch_xml, timeout=30)
+            if "<LINEERROR>" not in raw_v:
+                vouchers.extend(re.findall(r"<VOUCHER\b[^>]*>(.*?)</VOUCHER>", raw_v, re.DOTALL))
+        except Exception as e:
+            logger.warning("BulkLedger_%s failed (%s..%s): %s", vlabel, sv_from, sv_to, e)
+        time.sleep(0.15)
 
     for v in vouchers:
         date_m = re.search(r"<DATE[^>]*>([^<]+)</DATE>", v)
