@@ -26,6 +26,7 @@ export default function ReportsTab() {
   const [ledgerGroup, setLedgerGroup] = useState("all");
   const [ledgerData, setLedgerData] = useState(null);
   const [loadingLedger, setLoadingLedger] = useState(false);
+  const [downloadingAllLedgers, setDownloadingAllLedgers] = useState(false);
   const [ledgerError, setLedgerError] = useState("");
 
   const [stockItems, setStockItems] = useState([]);
@@ -34,6 +35,7 @@ export default function ReportsTab() {
   const [itemTo, setItemTo] = useState(today);
   const [itemData, setItemData] = useState(null);
   const [loadingItem, setLoadingItem] = useState(false);
+  const [downloadingAllItems, setDownloadingAllItems] = useState(false);
   const [itemError, setItemError] = useState("");
 
   async function loadReport(f = fromDate, t = toDate) {
@@ -92,8 +94,10 @@ export default function ReportsTab() {
     }
   }
 
-  async function downloadReportFile(path, fallbackName, setErr) {
+  async function downloadReportFile(path, fallbackName, setErr, setBusy) {
     const base = process.env.NEXT_PUBLIC_API_URL || "";
+    if (setErr) setErr("");
+    if (setBusy) setBusy(true);
     try {
       const res = await fetch(`${base}${path}`);
       if (!res.ok) {
@@ -119,6 +123,8 @@ export default function ReportsTab() {
     } catch (err) {
       if (setErr) setErr(err.message);
       else alert(err.message);
+    } finally {
+      if (setBusy) setBusy(false);
     }
   }
 
@@ -486,16 +492,23 @@ export default function ReportsTab() {
             </select>
             <button
               type="button"
+              disabled={downloadingAllLedgers}
               onClick={() =>
                 downloadReportFile(
                   `/api/reports/all-ledgers/excel?from_date=${encodeURIComponent(ledgerFrom)}&to_date=${encodeURIComponent(ledgerTo)}&group=${encodeURIComponent(ledgerGroup)}`,
                   `All_Ledgers_${ledgerFrom}_to_${ledgerTo}.xlsx`,
-                  setLedgerError
+                  setLedgerError,
+                  setDownloadingAllLedgers
                 )
               }
-              className="inline-flex items-center gap-1.5 border border-accent bg-accent/10 px-3 py-1.5 font-mono text-xs font-medium text-accent hover:bg-accent hover:text-surface"
+              className="inline-flex items-center gap-1.5 border border-accent bg-accent/10 px-3 py-1.5 font-mono text-xs font-medium text-accent hover:bg-accent hover:text-surface disabled:opacity-60"
             >
-              <FileSpreadsheet className="h-3.5 w-3.5" /> ALL LEDGERS EXCEL
+              {downloadingAllLedgers ? (
+                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+              )}
+              {downloadingAllLedgers ? "EXPORTING EXCEL..." : "ALL LEDGERS EXCEL"}
             </button>
             {ledgerData && (
               <>
@@ -706,16 +719,23 @@ export default function ReportsTab() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              disabled={downloadingAllItems}
               onClick={() =>
                 downloadReportFile(
                   `/api/reports/all-items/excel?from_date=${encodeURIComponent(itemFrom)}&to_date=${encodeURIComponent(itemTo)}`,
                   `All_Stock_Items_${itemFrom}_to_${itemTo}.xlsx`,
-                  setItemError
+                  setItemError,
+                  setDownloadingAllItems
                 )
               }
-              className="inline-flex items-center gap-1.5 border border-accent bg-accent/10 px-3 py-1.5 font-mono text-xs font-medium text-accent hover:bg-accent hover:text-surface"
+              className="inline-flex items-center gap-1.5 border border-accent bg-accent/10 px-3 py-1.5 font-mono text-xs font-medium text-accent hover:bg-accent hover:text-surface disabled:opacity-60"
             >
-              <FileSpreadsheet className="h-3.5 w-3.5" /> ALL ITEMS EXCEL
+              {downloadingAllItems ? (
+                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+              )}
+              {downloadingAllItems ? "EXPORTING EXCEL..." : "ALL ITEMS EXCEL"}
             </button>
             {itemData && (
               <>
