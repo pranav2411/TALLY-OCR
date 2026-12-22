@@ -989,6 +989,13 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
           <AMOUNT>{amt:g}</AMOUNT>
           <ACTUALQTY> {qty:g} {xml_escape(unit)}</ACTUALQTY>
           <BILLEDQTY> {qty:g} {xml_escape(unit)}</BILLEDQTY>
+          <BATCHALLOCATIONS.LIST>
+            <GODOWNNAME>Main Location</GODOWNNAME>
+            <BATCHNAME>Primary Batch</BATCHNAME>
+            <AMOUNT>{amt:g}</AMOUNT>
+            <ACTUALQTY> {qty:g} {xml_escape(unit)}</ACTUALQTY>
+            <BILLEDQTY> {qty:g} {xml_escape(unit)}</BILLEDQTY>
+          </BATCHALLOCATIONS.LIST>
           <ACCOUNTINGALLOCATIONS.LIST>
             <LEDGERNAME>{xml_escape(sales_ledger)}</LEDGERNAME>
             <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
@@ -1039,18 +1046,21 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
     </DESC>
     <DATA>
       <TALLYMESSAGE xmlns:UDF="TallyUDF">
-        <VOUCHER REMOTEID="{remote_id}" VCHTYPE="{xml_escape(vch_type)}" ACTION="Create">
+        <VOUCHER REMOTEID="{remote_id}" VCHTYPE="{xml_escape(vch_type)}" ACTION="Create" OBJVIEW="Invoice Voucher View">
           <DATE>{tally_date}</DATE>
           <VOUCHERTYPENAME>{xml_escape(vch_type)}</VOUCHERTYPENAME>
+          <PERSISTEDVIEW>Invoice Voucher View</PERSISTEDVIEW>
           <ISINVOICE>Yes</ISINVOICE>
           <VOUCHERNUMBER>{xml_escape(pi_number)}</VOUCHERNUMBER>
           <REFERENCE>{xml_escape(pi_number)}</REFERENCE>
           <PARTYLEDGERNAME>{xml_escape(customer_name)}</PARTYLEDGERNAME>
+          <PARTYNAME>{xml_escape(customer_name)}</PARTYNAME>
           <BASICBASEPARTYNAME>{xml_escape(customer_name)}</BASICBASEPARTYNAME>
           <NARRATION>Proforma/Sales {xml_escape(pi_number)} for {xml_escape(customer_name)}</NARRATION>
           <ALLLEDGERENTRIES.LIST>
             <LEDGERNAME>{xml_escape(customer_name)}</LEDGERNAME>
             <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
+            <ISPARTYLEDGER>Yes</ISPARTYLEDGER>
             <AMOUNT>-{grand_total:g}</AMOUNT>
           </ALLLEDGERENTRIES.LIST>
           {"".join(extra_xml)}
@@ -1316,6 +1326,13 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
           <AMOUNT>{amt:g}</AMOUNT>
           <ACTUALQTY> {qty:g} {xml_escape(unit)}</ACTUALQTY>
           <BILLEDQTY> {qty:g} {xml_escape(unit)}</BILLEDQTY>
+          <BATCHALLOCATIONS.LIST>
+            <GODOWNNAME>Main Location</GODOWNNAME>
+            <BATCHNAME>Primary Batch</BATCHNAME>
+            <AMOUNT>{amt:g}</AMOUNT>
+            <ACTUALQTY> {qty:g} {xml_escape(unit)}</ACTUALQTY>
+            <BILLEDQTY> {qty:g} {xml_escape(unit)}</BILLEDQTY>
+          </BATCHALLOCATIONS.LIST>
           <ACCOUNTINGALLOCATIONS.LIST>
             <LEDGERNAME>{xml_escape(sales_ledger)}</LEDGERNAME>
             <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
@@ -1366,18 +1383,21 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
     </DESC>
     <DATA>
       <TALLYMESSAGE xmlns:UDF="TallyUDF">
-        <VOUCHER REMOTEID="{remote_id}" VCHTYPE="{xml_escape(vch_type)}" ACTION="Create">
+        <VOUCHER REMOTEID="{remote_id}" VCHTYPE="{xml_escape(vch_type)}" ACTION="Create" OBJVIEW="Invoice Voucher View">
           <DATE>{tally_date}</DATE>
           <VOUCHERTYPENAME>{xml_escape(vch_type)}</VOUCHERTYPENAME>
+          <PERSISTEDVIEW>Invoice Voucher View</PERSISTEDVIEW>
           <ISINVOICE>Yes</ISINVOICE>
           <VOUCHERNUMBER>{xml_escape(pi_number)}</VOUCHERNUMBER>
           <REFERENCE>{xml_escape(pi_number)}</REFERENCE>
           <PARTYLEDGERNAME>{xml_escape(customer_name)}</PARTYLEDGERNAME>
+          <PARTYNAME>{xml_escape(customer_name)}</PARTYNAME>
           <BASICBASEPARTYNAME>{xml_escape(customer_name)}</BASICBASEPARTYNAME>
           <NARRATION>Proforma/Sales {xml_escape(pi_number)} for {xml_escape(customer_name)}</NARRATION>
           <ALLLEDGERENTRIES.LIST>
             <LEDGERNAME>{xml_escape(customer_name)}</LEDGERNAME>
             <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
+            <ISPARTYLEDGER>Yes</ISPARTYLEDGER>
             <AMOUNT>-{grand_total:g}</AMOUNT>
           </ALLLEDGERENTRIES.LIST>
           {"".join(extra_xml)}
@@ -1590,6 +1610,13 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
           <AMOUNT>{amt:g}</AMOUNT>
           <ACTUALQTY> {qty:g} {xml_escape(unit)}</ACTUALQTY>
           <BILLEDQTY> {qty:g} {xml_escape(unit)}</BILLEDQTY>
+          <BATCHALLOCATIONS.LIST>
+            <GODOWNNAME>Main Location</GODOWNNAME>
+            <BATCHNAME>Primary Batch</BATCHNAME>
+            <AMOUNT>{amt:g}</AMOUNT>
+            <ACTUALQTY> {qty:g} {xml_escape(unit)}</ACTUALQTY>
+            <BILLEDQTY> {qty:g} {xml_escape(unit)}</BILLEDQTY>
+          </BATCHALLOCATIONS.LIST>
           <ACCOUNTINGALLOCATIONS.LIST>
             <LEDGERNAME>{xml_escape(sales_ledger)}</LEDGERNAME>
             <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
@@ -1640,18 +1667,21 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
     </DESC>
     <DATA>
       <TALLYMESSAGE xmlns:UDF="TallyUDF">
-        <VOUCHER REMOTEID="{remote_id}" VCHTYPE="{xml_escape(vch_type)}" ACTION="Create">
+        <VOUCHER REMOTEID="{remote_id}" VCHTYPE="{xml_escape(vch_type)}" ACTION="Create" OBJVIEW="Invoice Voucher View">
           <DATE>{tally_date}</DATE>
           <VOUCHERTYPENAME>{xml_escape(vch_type)}</VOUCHERTYPENAME>
+          <PERSISTEDVIEW>Invoice Voucher View</PERSISTEDVIEW>
           <ISINVOICE>Yes</ISINVOICE>
           <VOUCHERNUMBER>{xml_escape(pi_number)}</VOUCHERNUMBER>
           <REFERENCE>{xml_escape(pi_number)}</REFERENCE>
           <PARTYLEDGERNAME>{xml_escape(customer_name)}</PARTYLEDGERNAME>
+          <PARTYNAME>{xml_escape(customer_name)}</PARTYNAME>
           <BASICBASEPARTYNAME>{xml_escape(customer_name)}</BASICBASEPARTYNAME>
           <NARRATION>Proforma/Sales {xml_escape(pi_number)} for {xml_escape(customer_name)}</NARRATION>
           <ALLLEDGERENTRIES.LIST>
             <LEDGERNAME>{xml_escape(customer_name)}</LEDGERNAME>
             <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
+            <ISPARTYLEDGER>Yes</ISPARTYLEDGER>
             <AMOUNT>-{grand_total:g}</AMOUNT>
           </ALLLEDGERENTRIES.LIST>
           {"".join(extra_xml)}
