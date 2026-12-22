@@ -804,7 +804,7 @@ def create_tally_purchase_order(po_payload: dict) -> dict:
         qty = float(it.get("quantity") or 1.0)
         unit = normalize_tally_unit(it.get("unit") or "pcs")
         rate = float(it.get("rate") or 0.0)
-        amt = float(it.get("amount") or (qty * rate))
+        amt = round(float(it.get("amount") or (qty * rate)), 2)
 
         try:
             create_tally_stock_item(it_name, unit=unit, parent_group="STORE")
@@ -937,7 +937,7 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         qty = float(it.get("quantity") or 1.0)
         unit = normalize_tally_unit(it.get("unit") or "pcs")
         rate = float(it.get("rate") or 0.0)
-        amt = float(it.get("amount") or (qty * rate))
+        amt = round(float(it.get("amount") or (qty * rate)), 2)
         try:
             create_tally_stock_item(it_name, unit=unit, parent_group="Finished Goods")
         except Exception:
@@ -998,7 +998,7 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
           </ALLLEDGERENTRIES.LIST>"""
         )
 
-    grand_total = float(pi_payload.get("grand_total") or 0)
+    grand_total = round(float(pi_payload.get("grand_total") or 0), 2)
     remote_id = f"TALLY-PI-{pi_number}-{uuid.uuid4().hex[:8]}"
     vch_type = str(pi_payload.get("voucher_type") or "Sales").strip() or "Sales"
 
@@ -1020,6 +1020,7 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         <VOUCHER REMOTEID="{remote_id}" VCHTYPE="{xml_escape(vch_type)}" ACTION="Create">
           <DATE>{tally_date}</DATE>
           <VOUCHERTYPENAME>{xml_escape(vch_type)}</VOUCHERTYPENAME>
+          <ISINVOICE>Yes</ISINVOICE>
           <VOUCHERNUMBER>{xml_escape(pi_number)}</VOUCHERNUMBER>
           <REFERENCE>{xml_escape(pi_number)}</REFERENCE>
           <PARTYLEDGERNAME>{xml_escape(customer_name)}</PARTYLEDGERNAME>
@@ -1042,7 +1043,13 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         if ("<CREATED>1</CREATED>" in res or "<ALTERED>1</ALTERED>" in res) and "<ERRORS>0</ERRORS>" in res:
             return {"success": True, "message": f"{vch_type} #{pi_number} pushed to Tally.", "tally_voucher_number": pi_number}
         err_m = re.search(r"<LINEERROR>(.*?)</LINEERROR>", res, re.DOTALL)
-        err_msg = html.unescape(err_m.group(1).strip()) if err_m else f"Tally did not confirm {vch_type} creation."
+        if err_m:
+            err_msg = html.unescape(err_m.group(1).strip())
+        else:
+            logger.warning(f"Tally {vch_type} push unexpected response: {res[:1200]}")
+            plain = html.unescape(re.sub(r"<[^>]+>", " ", res or "")).strip()
+            plain = re.sub(r"\s+", " ", plain)[:220]
+            err_msg = f"Tally did not confirm {vch_type} creation. ({plain or 'empty response'})"
         if "does not exist" in err_msg.lower():
             err_msg += " — Open TALLY URL -> Tally Ledger Mapping and select your exact ledger name from Tally."
         return {"success": False, "message": f"Tally Prime: {err_msg}"}
@@ -1236,7 +1243,7 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         qty = float(it.get("quantity") or 1.0)
         unit = normalize_tally_unit(it.get("unit") or "pcs")
         rate = float(it.get("rate") or 0.0)
-        amt = float(it.get("amount") or (qty * rate))
+        amt = round(float(it.get("amount") or (qty * rate)), 2)
         try:
             create_tally_stock_item(it_name, unit=unit, parent_group="Finished Goods")
         except Exception:
@@ -1297,7 +1304,7 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
           </ALLLEDGERENTRIES.LIST>"""
         )
 
-    grand_total = float(pi_payload.get("grand_total") or 0)
+    grand_total = round(float(pi_payload.get("grand_total") or 0), 2)
     remote_id = f"TALLY-PI-{pi_number}-{uuid.uuid4().hex[:8]}"
     vch_type = str(pi_payload.get("voucher_type") or "Sales").strip() or "Sales"
 
@@ -1319,6 +1326,7 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         <VOUCHER REMOTEID="{remote_id}" VCHTYPE="{xml_escape(vch_type)}" ACTION="Create">
           <DATE>{tally_date}</DATE>
           <VOUCHERTYPENAME>{xml_escape(vch_type)}</VOUCHERTYPENAME>
+          <ISINVOICE>Yes</ISINVOICE>
           <VOUCHERNUMBER>{xml_escape(pi_number)}</VOUCHERNUMBER>
           <REFERENCE>{xml_escape(pi_number)}</REFERENCE>
           <PARTYLEDGERNAME>{xml_escape(customer_name)}</PARTYLEDGERNAME>
@@ -1341,7 +1349,13 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         if ("<CREATED>1</CREATED>" in res or "<ALTERED>1</ALTERED>" in res) and "<ERRORS>0</ERRORS>" in res:
             return {"success": True, "message": f"{vch_type} #{pi_number} pushed to Tally.", "tally_voucher_number": pi_number}
         err_m = re.search(r"<LINEERROR>(.*?)</LINEERROR>", res, re.DOTALL)
-        err_msg = html.unescape(err_m.group(1).strip()) if err_m else f"Tally did not confirm {vch_type} creation."
+        if err_m:
+            err_msg = html.unescape(err_m.group(1).strip())
+        else:
+            logger.warning(f"Tally {vch_type} push unexpected response: {res[:1200]}")
+            plain = html.unescape(re.sub(r"<[^>]+>", " ", res or "")).strip()
+            plain = re.sub(r"\s+", " ", plain)[:220]
+            err_msg = f"Tally did not confirm {vch_type} creation. ({plain or 'empty response'})"
         if "does not exist" in err_msg.lower():
             err_msg += " — Open TALLY URL -> Tally Ledger Mapping and select your exact ledger name from Tally."
         return {"success": False, "message": f"Tally Prime: {err_msg}"}
@@ -1482,7 +1496,7 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         qty = float(it.get("quantity") or 1.0)
         unit = normalize_tally_unit(it.get("unit") or "pcs")
         rate = float(it.get("rate") or 0.0)
-        amt = float(it.get("amount") or (qty * rate))
+        amt = round(float(it.get("amount") or (qty * rate)), 2)
         try:
             create_tally_stock_item(it_name, unit=unit, parent_group="Finished Goods")
         except Exception:
@@ -1543,7 +1557,7 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
           </ALLLEDGERENTRIES.LIST>"""
         )
 
-    grand_total = float(pi_payload.get("grand_total") or 0)
+    grand_total = round(float(pi_payload.get("grand_total") or 0), 2)
     remote_id = f"TALLY-PI-{pi_number}-{uuid.uuid4().hex[:8]}"
     vch_type = str(pi_payload.get("voucher_type") or "Sales").strip() or "Sales"
 
@@ -1565,6 +1579,7 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         <VOUCHER REMOTEID="{remote_id}" VCHTYPE="{xml_escape(vch_type)}" ACTION="Create">
           <DATE>{tally_date}</DATE>
           <VOUCHERTYPENAME>{xml_escape(vch_type)}</VOUCHERTYPENAME>
+          <ISINVOICE>Yes</ISINVOICE>
           <VOUCHERNUMBER>{xml_escape(pi_number)}</VOUCHERNUMBER>
           <REFERENCE>{xml_escape(pi_number)}</REFERENCE>
           <PARTYLEDGERNAME>{xml_escape(customer_name)}</PARTYLEDGERNAME>
@@ -1587,7 +1602,13 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         if ("<CREATED>1</CREATED>" in res or "<ALTERED>1</ALTERED>" in res) and "<ERRORS>0</ERRORS>" in res:
             return {"success": True, "message": f"{vch_type} #{pi_number} pushed to Tally.", "tally_voucher_number": pi_number}
         err_m = re.search(r"<LINEERROR>(.*?)</LINEERROR>", res, re.DOTALL)
-        err_msg = html.unescape(err_m.group(1).strip()) if err_m else f"Tally did not confirm {vch_type} creation."
+        if err_m:
+            err_msg = html.unescape(err_m.group(1).strip())
+        else:
+            logger.warning(f"Tally {vch_type} push unexpected response: {res[:1200]}")
+            plain = html.unescape(re.sub(r"<[^>]+>", " ", res or "")).strip()
+            plain = re.sub(r"\s+", " ", plain)[:220]
+            err_msg = f"Tally did not confirm {vch_type} creation. ({plain or 'empty response'})"
         if "does not exist" in err_msg.lower():
             err_msg += " — Open TALLY URL -> Tally Ledger Mapping and select your exact ledger name from Tally."
         return {"success": False, "message": f"Tally Prime: {err_msg}"}
