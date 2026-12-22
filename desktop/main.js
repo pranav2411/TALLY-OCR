@@ -49,9 +49,10 @@ function checkHttpReady(url) {
   });
 }
 
-async function waitForBackend(healthUrl, timeoutMs = 30000) {
+async function waitForBackend(healthUrl, proc, timeoutMs = 45000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
+    if (proc && proc.exitCode !== null) return false;
     if (await checkHttpReady(healthUrl)) return true;
     await new Promise((r) => setTimeout(r, 300));
   }
@@ -226,8 +227,10 @@ async function resolveAppUrl() {
   bundledPort = await getFreePort(18000);
   backendProc = startBundledBackend(bundledPort);
   if (backendProc) {
-    const ready = await waitForBackend(`http://127.0.0.1:${bundledPort}/api/health`);
+    const ready = await waitForBackend(`http://127.0.0.1:${bundledPort}/api/health`, backendProc);
     if (ready) return `http://127.0.0.1:${bundledPort}`;
+    // Bundled backend failed to start — do not silently fall back to outdated cloud URL
+    return null;
   }
   for (const candidate of LOCAL_CANDIDATES) {
     if (await checkHttpReady(candidate)) return candidate;
@@ -263,6 +266,11 @@ async function createWindow() {
     mainWindow.show();
     setTimeout(checkForAutoUpdate, 3000);
   });
+
+  if (!activeUrl) {
+    mainWindow.loadFile(path.join(__dirname, "offline.html"));
+    return;
+  }
 
   const activeOrigin = new URL(activeUrl).origin;
 

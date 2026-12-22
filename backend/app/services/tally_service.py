@@ -492,6 +492,7 @@ def create_tally_ledger(
     state: str = "",
     address: str = "",
     phone: str = "",
+    email: str = "",
 ) -> bool:
     _, company_name, _, _ = get_runtime_tally_config()
     escaped_name = xml_escape(name)
@@ -506,6 +507,8 @@ def create_tally_ledger(
         extra_fields.append(f"<STATENAME>{xml_escape(state)}</STATENAME>")
     if phone:
         extra_fields.append(f"<LEDGERMOBILE>{xml_escape(phone)}</LEDGERMOBILE>")
+    if email:
+        extra_fields.append(f"<EMAIL>{xml_escape(email)}</EMAIL>")
     if address:
         extra_fields.append(f"<ADDRESS.LIST><ADDRESS>{xml_escape(address)}</ADDRESS></ADDRESS.LIST>")
 

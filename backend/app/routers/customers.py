@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import Customer
-from app.services.tally_service import create_or_update_ledger_in_tally, fetch_tally_customers
+from app.services.tally_service import create_tally_ledger, fetch_tally_customers
 
 router = APIRouter(prefix="/api/customers", tags=["customers"])
 
@@ -106,7 +106,7 @@ def create_customer(payload: CustomerIn, db: Session = Depends(get_db)):
     tally_ok = False
     if payload.push_to_tally:
         try:
-            create_or_update_ledger_in_tally(
+            create_tally_ledger(
                 name=name,
                 parent_group="Sundry Debtors",
                 gstin=payload.gstin or "",
@@ -149,7 +149,7 @@ def update_customer(customer_id: str, payload: CustomerIn, db: Session = Depends
     c.payment_terms = (payload.payment_terms or "").strip()
     if payload.push_to_tally:
         try:
-            create_or_update_ledger_in_tally(
+            create_tally_ledger(
                 name=c.name,
                 parent_group="Sundry Debtors",
                 gstin=c.gstin,
