@@ -54,7 +54,7 @@ async function waitForBackend(healthUrl, proc, timeoutMs = 45000) {
   while (Date.now() - start < timeoutMs) {
     if (proc && proc.exitCode !== null) return false;
     if (await checkHttpReady(healthUrl)) return true;
-    await new Promise((r) => setTimeout(r, 300));
+    await new Promise((r) => setTimeout(r, 150));
   }
   return false;
 }

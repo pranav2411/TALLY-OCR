@@ -30,15 +30,15 @@
     ],
     "extraResources": [
       {
-        "from": "../backend/dist/tally-backend.exe",
-        "to": "backend/tally-backend.exe"
+        "from": "../backend/dist/tally-backend",
+        "to": "backend"
       },
       {
         "from": "../frontend/out",
         "to": "frontend-out"
       }
     ],
-    "compression": "maximum",
+    "compression": "normal",
     "win": {
       "icon": "icon.ico",
       "target": [

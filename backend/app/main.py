@@ -94,14 +94,19 @@ origins = [o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()] or 
 
 @app.on_event("startup")
 def _auto_launch_tally_on_startup():
-    try:
-        from app.database import SessionLocal
-        from app.routers.tally import auto_launch_tally_if_enabled
+    import threading
 
-        with SessionLocal() as db:
-            auto_launch_tally_if_enabled(db)
-    except Exception:
-        pass
+    def _run():
+        try:
+            from app.database import SessionLocal
+            from app.routers.tally import auto_launch_tally_if_enabled
+
+            with SessionLocal() as db:
+                auto_launch_tally_if_enabled(db)
+        except Exception:
+            pass
+
+    threading.Thread(target=_run, daemon=True).start()
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
