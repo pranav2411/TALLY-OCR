@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { CheckCircle2, FileSpreadsheet, Plus, Printer, RefreshCw, Send, Trash2, X } from "lucide-react";
+import { CheckCircle2, FileSpreadsheet, Mail, MessageCircle, Plus, Printer, RefreshCw, Search, Send, Trash2, X } from "lucide-react";
 import { apiFetch, downloadModuleExcel, formatDateDMY, formatINR } from "@/lib/api";
 import DateInput from "@/components/DateInput";
 import SearchableInput from "@/components/SearchableInput";
@@ -15,6 +15,8 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
   const [salesVoucherTypes, setSalesVoucherTypes] = useState(["Sales", "Retail", "Wholesale", "Project"]);
   const [voucherType, setVoucherType] = useState("Sales");
   const [companyStateCode, setCompanyStateCode] = useState("08");
+  const [companyName, setCompanyName] = useState("Our Company");
+  const [billSearch, setBillSearch] = useState("");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [printInv, setPrintInv] = useState(null);
@@ -56,6 +58,7 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
         if (!vtRes.voucher_types.includes(voucherType)) setVoucherType(vtRes.voucher_types[0]);
       }
       if (cfgRes.company_state_code) setCompanyStateCode(cfgRes.company_state_code);
+      if (cfgRes.tally_company) setCompanyName(cfgRes.tally_company);
     } finally {
       setLoading(false);
     }
@@ -214,6 +217,58 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
     loadData();
     onChanged?.();
   }
+
+  function findCustomerContact(name) {
+    const key = String(name || "").trim().toLowerCase();
+    return customers.find((c) => (c.name || "").trim().toLowerCase() === key) || {};
+  }
+
+  function buildInvoiceShareText(inv) {
+    const itemLines = (inv.items || [])
+      .slice(0, 8)
+      .map((i) => `- ${i.item_name}: ${i.quantity} ${i.unit} = ${formatINR(i.amount)}`)
+      .join("\n");
+    return (
+      `Dear ${inv.customer_name},\n\n` +
+      `Please find your Sales Invoice details from ${companyName}:\n` +
+      `Invoice No.: ${inv.invoice_number}\n` +
+      `Date: ${formatDateDMY(inv.invoice_date)}\n` +
+      (itemLines ? `\nItems:\n${itemLines}\n` : "") +
+      `\nTotal Amount: ${formatINR(inv.grand_total)}\n\n` +
+      `Thank you for your business!\n${companyName}`
+    );
+  }
+
+  function handleSendWhatsApp(inv) {
+    const c = findCustomerContact(inv.customer_name);
+    const digits = String(c.phone || "").replace(/\D/g, "");
+    const phoneParam = digits.length === 10 ? `91${digits}` : digits;
+    const msg = buildInvoiceShareText(inv);
+    const url = phoneParam
+      ? `https://wa.me/${phoneParam}?text=${encodeURIComponent(msg)}`
+      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    window.open(url, "_blank");
+  }
+
+  function handleSendEmail(inv) {
+    const c = findCustomerContact(inv.customer_name);
+    const to = (c.email || "").trim();
+    const subject = `Invoice ${inv.invoice_number} (${formatDateDMY(inv.invoice_date)}) — ${formatINR(inv.grand_total)} | ${companyName}`;
+    const body = buildInvoiceShareText(inv);
+    window.open(`mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`, "_blank");
+  }
+
+  const filteredInvoices = invoices.filter((inv) => {
+    const q = billSearch.trim().toLowerCase();
+    if (!q) return true;
+    const itemStr = (inv.items || []).map((i) => i.item_name).join(" ").toLowerCase();
+    return (
+      (inv.invoice_number || "").toLowerCase().includes(q) ||
+      (inv.customer_name || "").toLowerCase().includes(q) ||
+      formatDateDMY(inv.invoice_date).toLowerCase().includes(q) ||
+      itemStr.includes(q)
+    );
+  });
 
   return (
     <div className="space-y-6">
@@ -415,8 +470,20 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
 
       <div className="border border-border bg-surface p-5 no-print">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-          <h3 className="text-base font-semibold text-foreground">Sales Invoices ({invoices.length})</h3>
-          <div className="flex gap-2">
+          <h3 className="text-base font-semibold text-foreground">
+            Sales Invoices ({filteredInvoices.length}{billSearch.trim() ? ` of ${invoices.length}` : ""})
+          </h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[220px]">
+              <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-muted" />
+              <input
+                type="text"
+                value={billSearch}
+                onChange={(e) => setBillSearch(e.target.value)}
+                placeholder="Search bill #, customer, item..."
+                className="w-full border border-border bg-background pl-8 pr-2.5 py-1.5 font-mono text-xs text-foreground focus:border-foreground focus:outline-none"
+              />
+            </div>
             {invoices.some((i) => !i.tally_synced) && (
               <button
                 type="button"
@@ -476,7 +543,7 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {invoices.map((inv) => (
+              {filteredInvoices.map((inv) => (
                 <tr key={inv.id} className="hover:bg-background">
                   <td className="px-3 py-2.5 font-mono text-xs font-semibold text-foreground">{inv.invoice_number}</td>
                   <td className="px-3 py-2.5 font-mono text-xs text-muted">{formatDateDMY(inv.invoice_date)}</td>
@@ -496,7 +563,23 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
                     )}
                   </td>
                   <td className="px-3 py-2.5 text-right">
-                    <div className="inline-flex items-center gap-2">
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleSendWhatsApp(inv)}
+                        title="Send Bill on WhatsApp"
+                        className="inline-flex items-center gap-0.5 border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] text-emerald-800 hover:bg-emerald-700 hover:text-white"
+                      >
+                        <MessageCircle className="h-3 w-3" /> WA
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSendEmail(inv)}
+                        title="Send Bill via Email"
+                        className="inline-flex items-center gap-0.5 border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-foreground hover:border-foreground"
+                      >
+                        <Mail className="h-3 w-3" />
+                      </button>
                       <button type="button" onClick={() => setPrintInv(inv)} title="Print / PDF Invoice" className="text-muted hover:text-foreground">
                         <Printer className="h-4 w-4" />
                       </button>
@@ -507,7 +590,7 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
                   </td>
                 </tr>
               ))}
-              {!invoices.length && (
+              {!filteredInvoices.length && (
                 <tr>
                   <td colSpan={8} className="py-8 text-center font-mono text-xs text-muted">No Sales Invoices yet.</td>
                 </tr>
