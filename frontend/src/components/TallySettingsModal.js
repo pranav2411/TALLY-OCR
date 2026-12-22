@@ -43,6 +43,8 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
   const [tallyPassword, setTallyPassword] = useState("");
   const [hasTallyPassword, setHasTallyPassword] = useState(false);
   const [tallyAutoLaunch, setTallyAutoLaunch] = useState(false);
+  const [autoSyncEnabled, setAutoSyncEnabled] = useState(false);
+  const [autoSyncIntervalMin, setAutoSyncIntervalMin] = useState(15);
   const [testResult, setTestResult] = useState(null);
   const [logsText, setLogsText] = useState("");
   const [showLogs, setShowLogs] = useState(false);
@@ -71,6 +73,8 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
         setTallyUsername(d.tally_username || "");
         setHasTallyPassword(Boolean(d.has_tally_password));
         setTallyAutoLaunch(Boolean(d.tally_auto_launch));
+        setAutoSyncEnabled(Boolean(d.auto_sync_enabled));
+        setAutoSyncIntervalMin(Number(d.auto_sync_interval_minutes || 15));
         setLaunchMsg("");
         setHasGeminiKey(Boolean(d.has_gemini_key));
         setTestResult(null);
@@ -128,6 +132,8 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
           tally_username: tallyUsername,
           tally_password: tallyPassword.trim() || undefined,
           tally_auto_launch: tallyAutoLaunch,
+          auto_sync_enabled: autoSyncEnabled,
+          auto_sync_interval_minutes: Number(autoSyncIntervalMin || 15),
         }),
       });
       onSaved?.();
@@ -350,6 +356,35 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
             {launchMsg && (
               <div className="font-mono text-[11px] text-accent">{launchMsg}</div>
             )}
+          </div>
+
+          <div className="border border-border bg-background p-3 space-y-2">
+            <div className="font-mono text-[10px] uppercase tracking-wider text-accent">
+              Background Auto-Sync (When Tally is Online)
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <label className="inline-flex items-center gap-2 font-mono text-[11px] text-foreground cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={autoSyncEnabled}
+                  onChange={(e) => setAutoSyncEnabled(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-foreground"
+                />
+                <span>Auto-sync Stock, BOMs, Vendors, Customers &amp; Invoices</span>
+              </label>
+              <select
+                value={autoSyncIntervalMin}
+                onChange={(e) => setAutoSyncIntervalMin(Number(e.target.value))}
+                disabled={!autoSyncEnabled}
+                className="border border-border bg-surface px-2 py-1 font-mono text-[11px] text-foreground disabled:opacity-50"
+              >
+                <option value={5}>Every 5 min</option>
+                <option value={10}>Every 10 min</option>
+                <option value={15}>Every 15 min</option>
+                <option value={30}>Every 30 min</option>
+                <option value={60}>Every 60 min</option>
+              </select>
+            </div>
           </div>
 
           <div>

@@ -48,6 +48,8 @@ class TallySettingsUpdate(BaseModel):
     tally_username: Optional[str] = None
     tally_password: Optional[str] = None
     tally_auto_launch: Optional[bool] = None
+    auto_sync_enabled: Optional[bool] = None
+    auto_sync_interval_minutes: Optional[int] = None
 
 
 class TestConnectionRequest(BaseModel):
@@ -99,6 +101,8 @@ def get_settings(db: Session = Depends(get_db)):
         "tally_username": (cfg.tally_username or "") if cfg else "",
         "has_tally_password": bool(cfg and cfg.tally_password),
         "tally_auto_launch": bool(cfg and cfg.tally_auto_launch),
+        "auto_sync_enabled": bool(cfg and cfg.auto_sync_enabled),
+        "auto_sync_interval_minutes": int(cfg.auto_sync_interval_minutes or 15) if cfg else 15,
         "has_gemini_key": bool(gemini_key),
         "gemini_api_key_masked": f"...{gemini_key[-6:]}" if len(gemini_key) > 6 else ("Set" if gemini_key else ""),
     }
@@ -136,6 +140,10 @@ def update_settings(payload: TallySettingsUpdate, db: Session = Depends(get_db))
         cfg.tally_password = payload.tally_password.strip()
     if payload.tally_auto_launch is not None:
         cfg.tally_auto_launch = bool(payload.tally_auto_launch)
+    if payload.auto_sync_enabled is not None:
+        cfg.auto_sync_enabled = bool(payload.auto_sync_enabled)
+    if payload.auto_sync_interval_minutes is not None:
+        cfg.auto_sync_interval_minutes = max(1, min(240, int(payload.auto_sync_interval_minutes)))
     cfg.updated_at = datetime.utcnow()
     db.commit()
     return {"message": "Tally settings saved", "status": get_tally_status()}
@@ -197,6 +205,114 @@ def auto_launch_tally_if_enabled(db: Session) -> None:
 @router.post("/launch")
 def launch_tally(db: Session = Depends(get_db)):
     return launch_tally_process(db)
+
+
+def _detect_default_mail_app() -> dict:
+    if sys.platform != "win32":
+        return {"configured": True, "app_name": "System Default Mail", "prog_id": ""}
+    try:
+        import winreg
+
+        prog_id = ""
+        try:
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\mailto\UserChoice",
+            ) as k:
+                prog_id, _ = winreg.QueryValueEx(k, "ProgId")
+        except Exception:
+            pass
+
+        cmd_str = ""
+        if prog_id:
+            try:
+                with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, rf"{prog_id}\shell\open\command") as k:
+                    cmd_str, _ = winreg.QueryValueEx(k, "")
+            except Exception:
+                pass
+        if not cmd_str:
+            try:
+                with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, r"mailto\shell\open\command") as k:
+                    cmd_str, _ = winreg.QueryValueEx(k, "")
+            except Exception:
+                pass
+
+        raw = f"{prog_id} {cmd_str}".lower()
+        if "outlook" in raw:
+            name = "Microsoft Outlook"
+        elif "chrome" in raw:
+            name = "Google Chrome (Webmail / Gmail)"
+        elif "msedge" in raw or "edge" in raw:
+            name = "Microsoft Edge (Webmail)"
+        elif "firefox" in raw:
+            name = "Mozilla Firefox (Webmail)"
+        elif "thunderbird" in raw:
+            name = "Mozilla Thunderbird"
+        elif "windowscommunicationsapps" in raw or "hxmail" in raw:
+            name = "Windows Mail"
+        elif prog_id or cmd_str:
+            name = prog_id or os.path.basename(cmd_str.strip('"').split('"')[0])
+        else:
+            name = "Not configured"
+        return {"configured": name != "Not configured", "app_name": name, "prog_id": prog_id}
+    except Exception:
+        return {"configured": False, "app_name": "Unknown", "prog_id": ""}
+
+
+def _detect_whatsapp_status() -> dict:
+    if sys.platform != "win32":
+        return {
+            "desktop_installed": False,
+            "desktop_running": False,
+            "note": "WhatsApp Web runs in your browser (login is managed by your browser).",
+        }
+    installed = False
+    running = False
+    try:
+        local_app = os.environ.get("LOCALAPPDATA", "")
+        if os.path.isfile(os.path.join(local_app, "WhatsApp", "WhatsApp.exe")):
+            installed = True
+        pkg_dir = os.path.join(local_app, "Packages")
+        if os.path.isdir(pkg_dir):
+            for entry in os.listdir(pkg_dir):
+                if "whatsapp" in entry.lower():
+                    installed = True
+                    break
+    except Exception:
+        pass
+    try:
+        out = subprocess.check_output(
+            ["tasklist", "/FI", "IMAGENAME eq WhatsApp.exe"],
+            stderr=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+            timeout=3,
+        ).decode(errors="ignore")
+        if "whatsapp.exe" in out.lower():
+            running = True
+            installed = True
+    except Exception:
+        pass
+    return {
+        "desktop_installed": installed,
+        "desktop_running": running,
+        "note": (
+            "WhatsApp Desktop is running."
+            if running
+            else (
+                "WhatsApp Desktop installed (not running); wa.me will open WhatsApp Desktop or Web."
+                if installed
+                else "Uses WhatsApp Web in your browser (make sure web.whatsapp.com is logged in)."
+            )
+        ),
+    }
+
+
+@router.get("/comm-status")
+def get_comm_status():
+    return {
+        "mail": _detect_default_mail_app(),
+        "whatsapp": _detect_whatsapp_status(),
+    }
 
 
 @router.post("/test-connection")

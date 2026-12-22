@@ -1,12 +1,19 @@
 from datetime import datetime
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import ProformaInvoice, SalesInvoice, SalesInvoiceItem, SalesOrder
-from app.services.tally_service import fetch_tally_vouchers, push_sales_voucher_to_tally
+from app.models import Customer, ProformaInvoice, SalesInvoice, SalesInvoiceItem, SalesOrder
+from app.services.invoice_pdf import build_tally_invoice_pdf
+from app.services.tally_service import (
+    fetch_tally_company_details,
+    fetch_tally_vouchers,
+    get_runtime_tally_config,
+    push_sales_voucher_to_tally,
+)
 
 router = APIRouter(prefix="/api/sales-invoices", tags=["sales-invoices"])
 
@@ -389,3 +396,39 @@ def sync_sis_from_tally(db: Session = Depends(get_db)):
         "updated": updated,
         "message": f"Synced {created + updated} Sales Invoices from Tally ({created} new, {updated} existing).",
     }
+
+
+@router.get("/{invoice_id}/pdf")
+def download_sales_invoice_pdf(invoice_id: str, db: Session = Depends(get_db)):
+    inv = db.query(SalesInvoice).filter(SalesInvoice.id == invoice_id).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Sales Invoice not found.")
+    _, company_name, _, _ = get_runtime_tally_config(db=db)
+    comp_info = {}
+    try:
+        comp_info = fetch_tally_company_details() or {}
+    except Exception:
+        pass
+    cust = db.query(Customer).filter(Customer.name == inv.customer_name).first()
+    cust_info = (
+        {
+            "address": cust.address or "",
+            "gstin": cust.gstin or "",
+            "state": cust.state or "",
+            "phone": cust.phone or "",
+        }
+        if cust
+        else {}
+    )
+    pdf_bytes = build_tally_invoice_pdf(
+        inv,
+        company_name=company_name or comp_info.get("name") or "",
+        company_info=comp_info,
+        customer_info=cust_info,
+    )
+    safe_num = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in str(inv.invoice_number or "invoice"))
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="Invoice_{safe_num}.pdf"'},
+    )

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
-import { CheckCircle2, FileSpreadsheet, Mail, MessageCircle, Plus, Printer, RefreshCw, Search, Send, Trash2, X } from "lucide-react";
-import { apiFetch, downloadModuleExcel, formatDateDMY, formatINR } from "@/lib/api";
+import { CheckCircle2, Download, FileSpreadsheet, Mail, MessageCircle, Plus, Printer, RefreshCw, Search, Send, Trash2, X } from "lucide-react";
+import { apiFetch, API_BASE, downloadModuleExcel, formatDateDMY, formatINR } from "@/lib/api";
 import DateInput from "@/components/DateInput";
 import SearchableInput from "@/components/SearchableInput";
 import { useUiDialog } from "@/components/UiDialogProvider";
@@ -20,6 +20,7 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [printInv, setPrintInv] = useState(null);
+  const [commStatus, setCommStatus] = useState(null);
 
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -59,6 +60,7 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
       }
       if (cfgRes.company_state_code) setCompanyStateCode(cfgRes.company_state_code);
       if (cfgRes.tally_company) setCompanyName(cfgRes.tally_company);
+      apiFetch("/api/tally/comm-status").then(setCommStatus).catch(() => {});
     } finally {
       setLoading(false);
     }
@@ -239,11 +241,25 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
     );
   }
 
+  function downloadInvoicePdf(inv) {
+    const base = API_BASE || "";
+    const url = `${base}/api/sales-invoices/${encodeURIComponent(inv.id)}/pdf`;
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `Invoice_${inv.invoice_number || "bill"}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
   function handleSendWhatsApp(inv) {
+    downloadInvoicePdf(inv);
     const c = findCustomerContact(inv.customer_name);
     const digits = String(c.phone || "").replace(/\D/g, "");
     const phoneParam = digits.length === 10 ? `91${digits}` : digits;
-    const msg = buildInvoiceShareText(inv);
+    const msg =
+      buildInvoiceShareText(inv) +
+      `\n\n(Tally Tax Invoice PDF "Invoice_${inv.invoice_number}.pdf" has been downloaded — please attach it here.)`;
     const url = phoneParam
       ? `https://wa.me/${phoneParam}?text=${encodeURIComponent(msg)}`
       : `https://wa.me/?text=${encodeURIComponent(msg)}`;
@@ -251,10 +267,13 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
   }
 
   function handleSendEmail(inv) {
+    downloadInvoicePdf(inv);
     const c = findCustomerContact(inv.customer_name);
     const to = (c.email || "").trim();
-    const subject = `Invoice ${inv.invoice_number} (${formatDateDMY(inv.invoice_date)}) — ${formatINR(inv.grand_total)} | ${companyName}`;
-    const body = buildInvoiceShareText(inv);
+    const subject = `Tax Invoice ${inv.invoice_number} (${formatDateDMY(inv.invoice_date)}) — ${formatINR(inv.grand_total)} | ${companyName}`;
+    const body =
+      buildInvoiceShareText(inv) +
+      `\n\nNote: Tally Tax Invoice PDF (Invoice_${inv.invoice_number}.pdf) has been downloaded to your Downloads folder — please attach it before sending.`;
     window.open(`mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`, "_blank");
   }
 
@@ -528,6 +547,32 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
           </div>
         </div>
 
+        {commStatus && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border border-border bg-background px-3 py-2 font-mono text-[11px]">
+            <div className="flex flex-wrap items-center gap-4">
+              <span>
+                <span className="text-muted">DEFAULT MAIL:</span>{" "}
+                <span className={commStatus.mail?.configured ? "font-semibold text-emerald-700" : "font-semibold text-accent"}>
+                  {commStatus.mail?.app_name || "Unknown"}
+                </span>
+              </span>
+              <span>
+                <span className="text-muted">WHATSAPP:</span>{" "}
+                <span className={commStatus.whatsapp?.desktop_running ? "font-semibold text-emerald-700" : "text-foreground"}>
+                  {commStatus.whatsapp?.note || "WhatsApp Web"}
+                </span>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => window.open("https://web.whatsapp.com", "_blank")}
+              className="border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] text-emerald-800 hover:bg-emerald-700 hover:text-white"
+            >
+              CHECK / OPEN WHATSAPP WEB
+            </button>
+          </div>
+        )}
+
         <div className="mt-4 overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-border bg-background font-mono text-[10px] uppercase tracking-wider text-muted">
@@ -580,7 +625,15 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
                       >
                         <Mail className="h-3 w-3" />
                       </button>
-                      <button type="button" onClick={() => setPrintInv(inv)} title="Print / PDF Invoice" className="text-muted hover:text-foreground">
+                      <button
+                        type="button"
+                        onClick={() => downloadInvoicePdf(inv)}
+                        title="Download Tally Tax Invoice PDF"
+                        className="text-muted hover:text-foreground"
+                      >
+                        <Download className="h-4 w-4" />
+                      </button>
+                      <button type="button" onClick={() => setPrintInv(inv)} title="Print / View Tally Bill" className="text-muted hover:text-foreground">
                         <Printer className="h-4 w-4" />
                       </button>
                       <button type="button" onClick={() => handleDelete(inv.id)} className="text-muted hover:text-accent">

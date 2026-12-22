@@ -49,6 +49,8 @@ def _ensure_sqlite_columns():
             ("tally_username", "VARCHAR(150) DEFAULT ''"),
             ("tally_password", "VARCHAR(150) DEFAULT ''"),
             ("tally_auto_launch", "BOOLEAN NOT NULL DEFAULT 0"),
+            ("auto_sync_enabled", "BOOLEAN NOT NULL DEFAULT 0"),
+            ("auto_sync_interval_minutes", "INTEGER NOT NULL DEFAULT 15"),
         ],
         "proforma_invoices": [
             ("tally_synced", "BOOLEAN NOT NULL DEFAULT 0"),

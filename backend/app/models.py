@@ -33,6 +33,8 @@ class TallyConfig(Base):
     tally_username = Column(String(150), nullable=True, default="")
     tally_password = Column(String(150), nullable=True, default="")
     tally_auto_launch = Column(Boolean, nullable=False, default=False)
+    auto_sync_enabled = Column(Boolean, nullable=False, default=False)
+    auto_sync_interval_minutes = Column(Integer, nullable=False, default=15)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 

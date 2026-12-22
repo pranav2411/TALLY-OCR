@@ -70,6 +70,9 @@ export default function HomePage() {
   const [overviewReady, setOverviewReady] = useState(false);
   const [reorderItem, setReorderItem] = useState(null);
   const [enabledTabs, setEnabledTabs] = useState({});
+  const [autoSyncEnabled, setAutoSyncEnabled] = useState(false);
+  const [autoSyncIntervalMin, setAutoSyncIntervalMin] = useState(15);
+  const [lastAutoSyncAt, setLastAutoSyncAt] = useState("");
   const [isDesktopApp, setIsDesktopApp] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
 
@@ -92,6 +95,8 @@ export default function HomePage() {
           setActiveTab("dashboard");
         }
       }
+      setAutoSyncEnabled(Boolean(cfgRes?.auto_sync_enabled));
+      setAutoSyncIntervalMin(Number(cfgRes?.auto_sync_interval_minutes || 15));
       setStockItems(stockRes.items || []);
       setTotalStockValue(stockRes.total_stock_value || 0);
       setBoms(bomRes.boms || []);
@@ -116,6 +121,27 @@ export default function HomePage() {
     }, 25000);
     return () => clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (!autoSyncEnabled || !tallyStatus.connected) return;
+    const ms = Math.max(1, autoSyncIntervalMin) * 60 * 1000;
+    const syncOnce = async () => {
+      try {
+        await apiFetch("/api/tally/sync-stock", { method: "POST" }).catch(() => {});
+        await apiFetch("/api/tally/sync-boms", { method: "POST" }).catch(() => {});
+        await apiFetch("/api/vendors/sync-from-tally", { method: "POST" }).catch(() => {});
+        await apiFetch("/api/customers/sync-from-tally", { method: "POST" }).catch(() => {});
+        await apiFetch("/api/sales-invoices/sync-from-tally", { method: "POST" }).catch(() => {});
+        const now = new Date();
+        setLastAutoSyncAt(now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+        await refreshAll();
+      } catch {
+        // silent background sync
+      }
+    };
+    const timer = setInterval(syncOnce, ms);
+    return () => clearInterval(timer);
+  }, [autoSyncEnabled, autoSyncIntervalMin, tallyStatus.connected]);
 
   async function handleQuickSyncAll() {
     setSyncingAll(true);
@@ -152,6 +178,11 @@ export default function HomePage() {
               >
                 {tallyStatus.connected ? `ONLINE · ${tallyStatus.company}` : "TALLY OFFLINE"}
               </span>
+              {autoSyncEnabled && (
+                <span className="hidden sm:inline-block border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-muted" title={`Auto-sync every ${autoSyncIntervalMin} min`}>
+                  AUTO-SYNC {autoSyncIntervalMin}M{lastAutoSyncAt ? ` · ${lastAutoSyncAt}` : ""}
+                </span>
+              )}
             </div>
           </div>
 
