@@ -931,15 +931,54 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         tally_date = datetime.now().strftime("%Y%m%d")
 
     sales_ledger = lmap["sales_ledger"]
+    cgst_amt = round(float(pi_payload.get("cgst_amount") or 0), 2)
+    sgst_amt = round(float(pi_payload.get("sgst_amount") or 0), 2)
+    igst_amt = round(float(pi_payload.get("igst_amount") or 0), 2)
+    if cgst_amt == 0 and sgst_amt == 0 and igst_amt == 0 and float(pi_payload.get("gst_amount") or 0) > 0:
+        if str(pi_payload.get("gst_type") or "").upper() == "IGST":
+            igst_amt = round(float(pi_payload.get("gst_amount") or 0), 2)
+        else:
+            cgst_amt = round(float(pi_payload.get("gst_amount") or 0) / 2.0, 2)
+            sgst_amt = round(float(pi_payload.get("gst_amount") or 0) - cgst_amt, 2)
+
+    charge_ledgers = [
+        (lmap["packing_ledger"], round(float(pi_payload.get("packing_charges") or 0), 2)),
+        (lmap["freight_ledger"], round(float(pi_payload.get("freight_charges") or 0), 2)),
+        ("Installation Charges", round(float(pi_payload.get("installation_charges") or 0), 2)),
+        (str(pi_payload.get("other_charges_label") or "").strip() or lmap["other_ledger"], round(float(pi_payload.get("other_charges") or 0), 2)),
+        (lmap["cgst_ledger"], cgst_amt),
+        (lmap["sgst_ledger"], sgst_amt),
+        (lmap["igst_ledger"], igst_amt),
+    ]
+    ro_amt = round(float(pi_payload.get("round_off") or 0), 2)
+
+    # Pre-check that all referenced ledgers exist in Tally so Tally doesn't drop them into Import Exceptions
+    try:
+        tally_ledgers_set = {str(l.get("name") or "").strip().lower() for l in fetch_tally_ledgers(limit=5000)}
+        if tally_ledgers_set:
+            required_ledgers = [sales_ledger] + [ln for ln, amt in charge_ledgers if amt > 0]
+            if ro_amt != 0:
+                required_ledgers.append(lmap["round_off_ledger"])
+            missing = [ln for ln in required_ledgers if ln and ln.strip().lower() not in tally_ledgers_set]
+            if missing:
+                return {
+                    "success": False,
+                    "message": f"Missing Ledger(s) in Tally: {', '.join(missing)}. Open TALLY URL -> Tally Ledger Mapping and select your exact Tally ledger names.",
+                }
+    except Exception:
+        pass
+
     inventory_xml = []
+    items_total = 0.0
     for it in pi_payload.get("items") or []:
         it_name = str(it.get("product_name") or it.get("item_name") or "Product").strip()
         qty = float(it.get("quantity") or 1.0)
         unit = normalize_tally_unit(it.get("unit") or "pcs")
         rate = float(it.get("rate") or 0.0)
         amt = round(float(it.get("amount") or (qty * rate)), 2)
+        items_total = round(items_total + amt, 2)
         try:
-            create_tally_stock_item(it_name, unit=unit, parent_group="Finished Goods")
+            create_tally_stock_item(it_name, unit=unit, parent_group="Primary")
         except Exception:
             pass
         inventory_xml.append(
@@ -958,35 +997,18 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         </ALLINVENTORYENTRIES.LIST>"""
         )
 
-    cgst_amt = float(pi_payload.get("cgst_amount") or 0)
-    sgst_amt = float(pi_payload.get("sgst_amount") or 0)
-    igst_amt = float(pi_payload.get("igst_amount") or 0)
-    if cgst_amt == 0 and sgst_amt == 0 and igst_amt == 0 and float(pi_payload.get("gst_amount") or 0) > 0:
-        if str(pi_payload.get("gst_type") or "").upper() == "IGST":
-            igst_amt = float(pi_payload.get("gst_amount") or 0)
-        else:
-            cgst_amt = float(pi_payload.get("gst_amount") or 0) / 2.0
-            sgst_amt = float(pi_payload.get("gst_amount") or 0) / 2.0
-
     extra_xml = []
-    for lname, lamt in [
-        (lmap["packing_ledger"], float(pi_payload.get("packing_charges") or 0)),
-        (lmap["freight_ledger"], float(pi_payload.get("freight_charges") or 0)),
-        ("Installation Charges", float(pi_payload.get("installation_charges") or 0)),
-        (str(pi_payload.get("other_charges_label") or "").strip() or lmap["other_ledger"], float(pi_payload.get("other_charges") or 0)),
-        (lmap["cgst_ledger"], cgst_amt),
-        (lmap["sgst_ledger"], sgst_amt),
-        (lmap["igst_ledger"], igst_amt),
-    ]:
+    extra_total = 0.0
+    for lname, lamt in charge_ledgers:
         if lamt > 0:
+            extra_total = round(extra_total + lamt, 2)
             extra_xml.append(
                 f"""<ALLLEDGERENTRIES.LIST>
             <LEDGERNAME>{xml_escape(lname)}</LEDGERNAME>
             <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
-            <AMOUNT>{round(lamt, 2):g}</AMOUNT>
+            <AMOUNT>{lamt:g}</AMOUNT>
           </ALLLEDGERENTRIES.LIST>"""
             )
-    ro_amt = float(pi_payload.get("round_off") or 0)
     if ro_amt != 0:
         is_pos = "No" if ro_amt > 0 else "Yes"
         amt_str = f"{ro_amt:g}" if ro_amt > 0 else f"-{abs(ro_amt):g}"
@@ -998,7 +1020,7 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
           </ALLLEDGERENTRIES.LIST>"""
         )
 
-    grand_total = round(float(pi_payload.get("grand_total") or 0), 2)
+    grand_total = round(items_total + extra_total + ro_amt, 2)
     remote_id = f"TALLY-PI-{pi_number}-{uuid.uuid4().hex[:8]}"
     vch_type = str(pi_payload.get("voucher_type") or "Sales").strip() or "Sales"
 
@@ -1236,15 +1258,54 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         tally_date = datetime.now().strftime("%Y%m%d")
 
     sales_ledger = lmap["sales_ledger"]
+    cgst_amt = round(float(pi_payload.get("cgst_amount") or 0), 2)
+    sgst_amt = round(float(pi_payload.get("sgst_amount") or 0), 2)
+    igst_amt = round(float(pi_payload.get("igst_amount") or 0), 2)
+    if cgst_amt == 0 and sgst_amt == 0 and igst_amt == 0 and float(pi_payload.get("gst_amount") or 0) > 0:
+        if str(pi_payload.get("gst_type") or "").upper() == "IGST":
+            igst_amt = round(float(pi_payload.get("gst_amount") or 0), 2)
+        else:
+            cgst_amt = round(float(pi_payload.get("gst_amount") or 0) / 2.0, 2)
+            sgst_amt = round(float(pi_payload.get("gst_amount") or 0) - cgst_amt, 2)
+
+    charge_ledgers = [
+        (lmap["packing_ledger"], round(float(pi_payload.get("packing_charges") or 0), 2)),
+        (lmap["freight_ledger"], round(float(pi_payload.get("freight_charges") or 0), 2)),
+        ("Installation Charges", round(float(pi_payload.get("installation_charges") or 0), 2)),
+        (str(pi_payload.get("other_charges_label") or "").strip() or lmap["other_ledger"], round(float(pi_payload.get("other_charges") or 0), 2)),
+        (lmap["cgst_ledger"], cgst_amt),
+        (lmap["sgst_ledger"], sgst_amt),
+        (lmap["igst_ledger"], igst_amt),
+    ]
+    ro_amt = round(float(pi_payload.get("round_off") or 0), 2)
+
+    # Pre-check that all referenced ledgers exist in Tally so Tally doesn't drop them into Import Exceptions
+    try:
+        tally_ledgers_set = {str(l.get("name") or "").strip().lower() for l in fetch_tally_ledgers(limit=5000)}
+        if tally_ledgers_set:
+            required_ledgers = [sales_ledger] + [ln for ln, amt in charge_ledgers if amt > 0]
+            if ro_amt != 0:
+                required_ledgers.append(lmap["round_off_ledger"])
+            missing = [ln for ln in required_ledgers if ln and ln.strip().lower() not in tally_ledgers_set]
+            if missing:
+                return {
+                    "success": False,
+                    "message": f"Missing Ledger(s) in Tally: {', '.join(missing)}. Open TALLY URL -> Tally Ledger Mapping and select your exact Tally ledger names.",
+                }
+    except Exception:
+        pass
+
     inventory_xml = []
+    items_total = 0.0
     for it in pi_payload.get("items") or []:
         it_name = str(it.get("product_name") or it.get("item_name") or "Product").strip()
         qty = float(it.get("quantity") or 1.0)
         unit = normalize_tally_unit(it.get("unit") or "pcs")
         rate = float(it.get("rate") or 0.0)
         amt = round(float(it.get("amount") or (qty * rate)), 2)
+        items_total = round(items_total + amt, 2)
         try:
-            create_tally_stock_item(it_name, unit=unit, parent_group="Finished Goods")
+            create_tally_stock_item(it_name, unit=unit, parent_group="Primary")
         except Exception:
             pass
         inventory_xml.append(
@@ -1263,35 +1324,18 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         </ALLINVENTORYENTRIES.LIST>"""
         )
 
-    cgst_amt = float(pi_payload.get("cgst_amount") or 0)
-    sgst_amt = float(pi_payload.get("sgst_amount") or 0)
-    igst_amt = float(pi_payload.get("igst_amount") or 0)
-    if cgst_amt == 0 and sgst_amt == 0 and igst_amt == 0 and float(pi_payload.get("gst_amount") or 0) > 0:
-        if str(pi_payload.get("gst_type") or "").upper() == "IGST":
-            igst_amt = float(pi_payload.get("gst_amount") or 0)
-        else:
-            cgst_amt = float(pi_payload.get("gst_amount") or 0) / 2.0
-            sgst_amt = float(pi_payload.get("gst_amount") or 0) / 2.0
-
     extra_xml = []
-    for lname, lamt in [
-        (lmap["packing_ledger"], float(pi_payload.get("packing_charges") or 0)),
-        (lmap["freight_ledger"], float(pi_payload.get("freight_charges") or 0)),
-        ("Installation Charges", float(pi_payload.get("installation_charges") or 0)),
-        (str(pi_payload.get("other_charges_label") or "").strip() or lmap["other_ledger"], float(pi_payload.get("other_charges") or 0)),
-        (lmap["cgst_ledger"], cgst_amt),
-        (lmap["sgst_ledger"], sgst_amt),
-        (lmap["igst_ledger"], igst_amt),
-    ]:
+    extra_total = 0.0
+    for lname, lamt in charge_ledgers:
         if lamt > 0:
+            extra_total = round(extra_total + lamt, 2)
             extra_xml.append(
                 f"""<ALLLEDGERENTRIES.LIST>
             <LEDGERNAME>{xml_escape(lname)}</LEDGERNAME>
             <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
-            <AMOUNT>{round(lamt, 2):g}</AMOUNT>
+            <AMOUNT>{lamt:g}</AMOUNT>
           </ALLLEDGERENTRIES.LIST>"""
             )
-    ro_amt = float(pi_payload.get("round_off") or 0)
     if ro_amt != 0:
         is_pos = "No" if ro_amt > 0 else "Yes"
         amt_str = f"{ro_amt:g}" if ro_amt > 0 else f"-{abs(ro_amt):g}"
@@ -1303,7 +1347,7 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
           </ALLLEDGERENTRIES.LIST>"""
         )
 
-    grand_total = round(float(pi_payload.get("grand_total") or 0), 2)
+    grand_total = round(items_total + extra_total + ro_amt, 2)
     remote_id = f"TALLY-PI-{pi_number}-{uuid.uuid4().hex[:8]}"
     vch_type = str(pi_payload.get("voucher_type") or "Sales").strip() or "Sales"
 
@@ -1488,15 +1532,54 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         tally_date = datetime.now().strftime("%Y%m%d")
 
     sales_ledger = lmap["sales_ledger"]
+    cgst_amt = round(float(pi_payload.get("cgst_amount") or 0), 2)
+    sgst_amt = round(float(pi_payload.get("sgst_amount") or 0), 2)
+    igst_amt = round(float(pi_payload.get("igst_amount") or 0), 2)
+    if cgst_amt == 0 and sgst_amt == 0 and igst_amt == 0 and float(pi_payload.get("gst_amount") or 0) > 0:
+        if str(pi_payload.get("gst_type") or "").upper() == "IGST":
+            igst_amt = round(float(pi_payload.get("gst_amount") or 0), 2)
+        else:
+            cgst_amt = round(float(pi_payload.get("gst_amount") or 0) / 2.0, 2)
+            sgst_amt = round(float(pi_payload.get("gst_amount") or 0) - cgst_amt, 2)
+
+    charge_ledgers = [
+        (lmap["packing_ledger"], round(float(pi_payload.get("packing_charges") or 0), 2)),
+        (lmap["freight_ledger"], round(float(pi_payload.get("freight_charges") or 0), 2)),
+        ("Installation Charges", round(float(pi_payload.get("installation_charges") or 0), 2)),
+        (str(pi_payload.get("other_charges_label") or "").strip() or lmap["other_ledger"], round(float(pi_payload.get("other_charges") or 0), 2)),
+        (lmap["cgst_ledger"], cgst_amt),
+        (lmap["sgst_ledger"], sgst_amt),
+        (lmap["igst_ledger"], igst_amt),
+    ]
+    ro_amt = round(float(pi_payload.get("round_off") or 0), 2)
+
+    # Pre-check that all referenced ledgers exist in Tally so Tally doesn't drop them into Import Exceptions
+    try:
+        tally_ledgers_set = {str(l.get("name") or "").strip().lower() for l in fetch_tally_ledgers(limit=5000)}
+        if tally_ledgers_set:
+            required_ledgers = [sales_ledger] + [ln for ln, amt in charge_ledgers if amt > 0]
+            if ro_amt != 0:
+                required_ledgers.append(lmap["round_off_ledger"])
+            missing = [ln for ln in required_ledgers if ln and ln.strip().lower() not in tally_ledgers_set]
+            if missing:
+                return {
+                    "success": False,
+                    "message": f"Missing Ledger(s) in Tally: {', '.join(missing)}. Open TALLY URL -> Tally Ledger Mapping and select your exact Tally ledger names.",
+                }
+    except Exception:
+        pass
+
     inventory_xml = []
+    items_total = 0.0
     for it in pi_payload.get("items") or []:
         it_name = str(it.get("product_name") or it.get("item_name") or "Product").strip()
         qty = float(it.get("quantity") or 1.0)
         unit = normalize_tally_unit(it.get("unit") or "pcs")
         rate = float(it.get("rate") or 0.0)
         amt = round(float(it.get("amount") or (qty * rate)), 2)
+        items_total = round(items_total + amt, 2)
         try:
-            create_tally_stock_item(it_name, unit=unit, parent_group="Finished Goods")
+            create_tally_stock_item(it_name, unit=unit, parent_group="Primary")
         except Exception:
             pass
         inventory_xml.append(
@@ -1515,35 +1598,18 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         </ALLINVENTORYENTRIES.LIST>"""
         )
 
-    cgst_amt = float(pi_payload.get("cgst_amount") or 0)
-    sgst_amt = float(pi_payload.get("sgst_amount") or 0)
-    igst_amt = float(pi_payload.get("igst_amount") or 0)
-    if cgst_amt == 0 and sgst_amt == 0 and igst_amt == 0 and float(pi_payload.get("gst_amount") or 0) > 0:
-        if str(pi_payload.get("gst_type") or "").upper() == "IGST":
-            igst_amt = float(pi_payload.get("gst_amount") or 0)
-        else:
-            cgst_amt = float(pi_payload.get("gst_amount") or 0) / 2.0
-            sgst_amt = float(pi_payload.get("gst_amount") or 0) / 2.0
-
     extra_xml = []
-    for lname, lamt in [
-        (lmap["packing_ledger"], float(pi_payload.get("packing_charges") or 0)),
-        (lmap["freight_ledger"], float(pi_payload.get("freight_charges") or 0)),
-        ("Installation Charges", float(pi_payload.get("installation_charges") or 0)),
-        (str(pi_payload.get("other_charges_label") or "").strip() or lmap["other_ledger"], float(pi_payload.get("other_charges") or 0)),
-        (lmap["cgst_ledger"], cgst_amt),
-        (lmap["sgst_ledger"], sgst_amt),
-        (lmap["igst_ledger"], igst_amt),
-    ]:
+    extra_total = 0.0
+    for lname, lamt in charge_ledgers:
         if lamt > 0:
+            extra_total = round(extra_total + lamt, 2)
             extra_xml.append(
                 f"""<ALLLEDGERENTRIES.LIST>
             <LEDGERNAME>{xml_escape(lname)}</LEDGERNAME>
             <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
-            <AMOUNT>{round(lamt, 2):g}</AMOUNT>
+            <AMOUNT>{lamt:g}</AMOUNT>
           </ALLLEDGERENTRIES.LIST>"""
             )
-    ro_amt = float(pi_payload.get("round_off") or 0)
     if ro_amt != 0:
         is_pos = "No" if ro_amt > 0 else "Yes"
         amt_str = f"{ro_amt:g}" if ro_amt > 0 else f"-{abs(ro_amt):g}"
@@ -1555,7 +1621,7 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
           </ALLLEDGERENTRIES.LIST>"""
         )
 
-    grand_total = round(float(pi_payload.get("grand_total") or 0), 2)
+    grand_total = round(items_total + extra_total + ro_amt, 2)
     remote_id = f"TALLY-PI-{pi_number}-{uuid.uuid4().hex[:8]}"
     vch_type = str(pi_payload.get("voucher_type") or "Sales").strip() or "Sales"
 
