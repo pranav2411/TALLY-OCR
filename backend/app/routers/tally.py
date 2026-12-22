@@ -1,4 +1,7 @@
 import json
+import os
+import subprocess
+import sys
 from datetime import datetime
 from typing import Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException
@@ -40,6 +43,11 @@ class TallySettingsUpdate(BaseModel):
     round_off_ledger: str = "Round Off"
     gemini_api_key: Optional[str] = None
     enabled_tabs: Optional[Dict[str, bool]] = None
+    tally_exe_path: Optional[str] = None
+    tally_data_path: Optional[str] = None
+    tally_username: Optional[str] = None
+    tally_password: Optional[str] = None
+    tally_auto_launch: Optional[bool] = None
 
 
 class TestConnectionRequest(BaseModel):
@@ -86,6 +94,11 @@ def get_settings(db: Session = Depends(get_db)):
         "purchase_ledger": ledger,
         **lmap,
         "enabled_tabs": enabled_tabs,
+        "tally_exe_path": (cfg.tally_exe_path or "") if cfg else "",
+        "tally_data_path": (cfg.tally_data_path or "") if cfg else "",
+        "tally_username": (cfg.tally_username or "") if cfg else "",
+        "has_tally_password": bool(cfg and cfg.tally_password),
+        "tally_auto_launch": bool(cfg and cfg.tally_auto_launch),
         "has_gemini_key": bool(gemini_key),
         "gemini_api_key_masked": f"...{gemini_key[-6:]}" if len(gemini_key) > 6 else ("Set" if gemini_key else ""),
     }
@@ -113,9 +126,77 @@ def update_settings(payload: TallySettingsUpdate, db: Session = Depends(get_db))
         cfg.gemini_api_key = payload.gemini_api_key.strip()
     if payload.enabled_tabs is not None:
         cfg.enabled_tabs = json.dumps({k: bool(v) for k, v in payload.enabled_tabs.items()})
+    if payload.tally_exe_path is not None:
+        cfg.tally_exe_path = payload.tally_exe_path.strip().strip('"')
+    if payload.tally_data_path is not None:
+        cfg.tally_data_path = payload.tally_data_path.strip().strip('"')
+    if payload.tally_username is not None:
+        cfg.tally_username = payload.tally_username.strip()
+    if payload.tally_password is not None and payload.tally_password.strip() != "":
+        cfg.tally_password = payload.tally_password.strip()
+    if payload.tally_auto_launch is not None:
+        cfg.tally_auto_launch = bool(payload.tally_auto_launch)
     cfg.updated_at = datetime.utcnow()
     db.commit()
     return {"message": "Tally settings saved", "status": get_tally_status()}
+
+
+def _resolve_tally_exe(custom_path: str = "") -> str:
+    candidates = [
+        (custom_path or "").strip().strip('"'),
+        r"C:\Program Files\TallyPrime\tally.exe",
+        r"C:\Program Files (x86)\TallyPrime\tally.exe",
+        r"C:\Program Files\Tally\TallyPrime\tally.exe",
+        r"C:\TallyPrime\tally.exe",
+    ]
+    for p in candidates:
+        if p and os.path.isfile(p):
+            return p
+    return ""
+
+
+def launch_tally_process(db: Session) -> dict:
+    status = get_tally_status()
+    if status.get("connected"):
+        return {"launched": False, "already_running": True, "message": "TallyPrime is already running and connected."}
+
+    cfg = db.query(TallyConfig).filter(TallyConfig.id == 1).first()
+    exe_path = _resolve_tally_exe(cfg.tally_exe_path if cfg else "")
+    if not exe_path:
+        raise HTTPException(
+            status_code=400,
+            detail="Tally.exe not found. Please set the exact path (e.g. C:\\Program Files\\TallyPrime\\tally.exe) in Tally Settings.",
+        )
+
+    cmd = [exe_path]
+    if cfg and cfg.tally_data_path and os.path.isdir(cfg.tally_data_path.strip()):
+        cmd.append(f"/Data:{cfg.tally_data_path.strip()}")
+
+    kwargs = {"cwd": os.path.dirname(exe_path)}
+    if sys.platform == "win32":
+        kwargs["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+    subprocess.Popen(cmd, **kwargs)
+    return {
+        "launched": True,
+        "already_running": False,
+        "exe_path": exe_path,
+        "message": f"Launching TallyPrime ({os.path.basename(exe_path)})... It will connect automatically in a few seconds.",
+    }
+
+
+def auto_launch_tally_if_enabled(db: Session) -> None:
+    cfg = db.query(TallyConfig).filter(TallyConfig.id == 1).first()
+    if not cfg or not cfg.tally_auto_launch:
+        return
+    try:
+        launch_tally_process(db)
+    except Exception:
+        pass
+
+
+@router.post("/launch")
+def launch_tally(db: Session = Depends(get_db)):
+    return launch_tally_process(db)
 
 
 @router.post("/test-connection")

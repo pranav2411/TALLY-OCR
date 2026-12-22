@@ -28,6 +28,11 @@ class TallyConfig(Base):
     round_off_ledger = Column(String(255), nullable=False, default="Round Off")
     gemini_api_key = Column(String(500), nullable=True, default="")
     enabled_tabs = Column(Text, nullable=True, default="")
+    tally_exe_path = Column(String(500), nullable=True, default="")
+    tally_data_path = Column(String(500), nullable=True, default="")
+    tally_username = Column(String(150), nullable=True, default="")
+    tally_password = Column(String(150), nullable=True, default="")
+    tally_auto_launch = Column(Boolean, nullable=False, default=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 

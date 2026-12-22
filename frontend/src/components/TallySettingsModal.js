@@ -35,6 +35,14 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
   });
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [launching, setLaunching] = useState(false);
+  const [launchMsg, setLaunchMsg] = useState("");
+  const [tallyExePath, setTallyExePath] = useState("");
+  const [tallyDataPath, setTallyDataPath] = useState("");
+  const [tallyUsername, setTallyUsername] = useState("");
+  const [tallyPassword, setTallyPassword] = useState("");
+  const [hasTallyPassword, setHasTallyPassword] = useState(false);
+  const [tallyAutoLaunch, setTallyAutoLaunch] = useState(false);
   const [testResult, setTestResult] = useState(null);
   const [logsText, setLogsText] = useState("");
   const [showLogs, setShowLogs] = useState(false);
@@ -58,6 +66,12 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
         setOtherLedger(d.other_ledger || "Other Charges");
         setRoundOffLedger(d.round_off_ledger || "Round Off");
         if (d.enabled_tabs) setEnabledTabs((prev) => ({ ...prev, ...d.enabled_tabs }));
+        setTallyExePath(d.tally_exe_path || "");
+        setTallyDataPath(d.tally_data_path || "");
+        setTallyUsername(d.tally_username || "");
+        setHasTallyPassword(Boolean(d.has_tally_password));
+        setTallyAutoLaunch(Boolean(d.tally_auto_launch));
+        setLaunchMsg("");
         setHasGeminiKey(Boolean(d.has_gemini_key));
         setTestResult(null);
       })
@@ -109,6 +123,11 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
           round_off_ledger: roundOffLedger,
           gemini_api_key: geminiKey.trim() || undefined,
           enabled_tabs: enabledTabs,
+          tally_exe_path: tallyExePath,
+          tally_data_path: tallyDataPath,
+          tally_username: tallyUsername,
+          tally_password: tallyPassword.trim() || undefined,
+          tally_auto_launch: tallyAutoLaunch,
         }),
       });
       onSaved?.();
@@ -251,6 +270,86 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
                 <input value={roundOffLedger} onChange={(e) => setRoundOffLedger(e.target.value)} className="mt-1 w-full border border-border bg-surface px-2 py-1.5 text-xs" />
               </div>
             </div>
+          </div>
+
+          <div className="border border-border bg-background p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-accent">
+                Tally Auto-Launch (No Need to Open Tally Manually)
+              </div>
+              <button
+                type="button"
+                disabled={launching}
+                onClick={async () => {
+                  setLaunching(true);
+                  setLaunchMsg("");
+                  try {
+                    const res = await apiFetch("/api/tally/launch", { method: "POST" });
+                    setLaunchMsg(res.message || "TallyPrime launched.");
+                  } catch (err) {
+                    setLaunchMsg(err.message);
+                  } finally {
+                    setLaunching(false);
+                  }
+                }}
+                className="border border-foreground bg-surface px-2.5 py-1 font-mono text-[10px] font-medium text-foreground hover:bg-foreground hover:text-surface disabled:opacity-50"
+              >
+                {launching ? "LAUNCHING..." : "LAUNCH TALLY NOW"}
+              </button>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div>
+                <label className="block font-mono text-[10px] uppercase text-muted">Tally.exe Path</label>
+                <input
+                  value={tallyExePath}
+                  onChange={(e) => setTallyExePath(e.target.value)}
+                  placeholder="C:\Program Files\TallyPrime\tally.exe"
+                  className="mt-1 w-full border border-border bg-surface px-2 py-1.5 font-mono text-xs"
+                />
+              </div>
+              <div>
+                <label className="block font-mono text-[10px] uppercase text-muted">Tally Data Folder (Optional)</label>
+                <input
+                  value={tallyDataPath}
+                  onChange={(e) => setTallyDataPath(e.target.value)}
+                  placeholder="e.g. D:\TallyPrime\Data"
+                  className="mt-1 w-full border border-border bg-surface px-2 py-1.5 font-mono text-xs"
+                />
+              </div>
+              <div>
+                <label className="block font-mono text-[10px] uppercase text-muted">Tally Username (Optional)</label>
+                <input
+                  value={tallyUsername}
+                  onChange={(e) => setTallyUsername(e.target.value)}
+                  placeholder="If Tally security enabled"
+                  className="mt-1 w-full border border-border bg-surface px-2 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block font-mono text-[10px] uppercase text-muted">
+                  Tally Password (Optional) {hasTallyPassword ? <span className="text-emerald-700">[SAVED]</span> : ""}
+                </label>
+                <input
+                  type="password"
+                  value={tallyPassword}
+                  onChange={(e) => setTallyPassword(e.target.value)}
+                  placeholder={hasTallyPassword ? "Leave blank to keep existing" : "Optional"}
+                  className="mt-1 w-full border border-border bg-surface px-2 py-1.5 text-xs"
+                />
+              </div>
+            </div>
+            <label className="inline-flex items-center gap-2 font-mono text-[11px] text-foreground cursor-pointer">
+              <input
+                type="checkbox"
+                checked={tallyAutoLaunch}
+                onChange={(e) => setTallyAutoLaunch(e.target.checked)}
+                className="h-3.5 w-3.5 accent-foreground"
+              />
+              <span>Auto-open TallyPrime when app starts (if Tally is offline)</span>
+            </label>
+            {launchMsg && (
+              <div className="font-mono text-[11px] text-accent">{launchMsg}</div>
+            )}
           </div>
 
           <div>

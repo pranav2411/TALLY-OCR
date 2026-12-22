@@ -43,6 +43,13 @@ def _ensure_sqlite_columns():
             ("other_charges_label", "VARCHAR(100) DEFAULT ''"),
             ("round_off", "FLOAT NOT NULL DEFAULT 0.0"),
         ],
+        "tally_config": [
+            ("tally_exe_path", "VARCHAR(500) DEFAULT ''"),
+            ("tally_data_path", "VARCHAR(500) DEFAULT ''"),
+            ("tally_username", "VARCHAR(150) DEFAULT ''"),
+            ("tally_password", "VARCHAR(150) DEFAULT ''"),
+            ("tally_auto_launch", "BOOLEAN NOT NULL DEFAULT 0"),
+        ],
         "proforma_invoices": [
             ("tally_synced", "BOOLEAN NOT NULL DEFAULT 0"),
             ("tally_voucher_number", "VARCHAR(100)"),
@@ -81,6 +88,18 @@ app = FastAPI(
 )
 
 origins = [o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()] or ["*"]
+
+
+@app.on_event("startup")
+def _auto_launch_tally_on_startup():
+    try:
+        from app.database import SessionLocal
+        from app.routers.tally import auto_launch_tally_if_enabled
+
+        with SessionLocal() as db:
+            auto_launch_tally_if_enabled(db)
+    except Exception:
+        pass
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
