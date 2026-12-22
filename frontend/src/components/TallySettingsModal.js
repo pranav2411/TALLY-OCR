@@ -46,6 +46,7 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
   const [autoSyncEnabled, setAutoSyncEnabled] = useState(false);
   const [autoSyncIntervalMin, setAutoSyncIntervalMin] = useState(15);
   const [testResult, setTestResult] = useState(null);
+  const [tallyLedgers, setTallyLedgers] = useState([]);
   const [logsText, setLogsText] = useState("");
   const [showLogs, setShowLogs] = useState(false);
   const [copiedLogs, setCopiedLogs] = useState(false);
@@ -82,6 +83,9 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
       .catch(() => {});
     apiFetch("/api/license/status")
       .then((lic) => setLicenseInfo(lic))
+      .catch(() => {});
+    apiFetch("/api/tally/ledgers")
+      .then((res) => setTallyLedgers((res?.ledgers || []).map((l) => l.name).filter(Boolean)))
       .catch(() => {});
   }, [open]);
 
@@ -158,6 +162,12 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
           </button>
         </div>
 
+        <datalist id="tally-ledger-options">
+          {tallyLedgers.map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
+
         <form onSubmit={handleSave} className="mt-4 space-y-4">
           <div>
             <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">
@@ -230,6 +240,7 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
               </label>
               <input
                 type="text"
+                list="tally-ledger-options"
                 required
                 value={purchaseLedger}
                 onChange={(e) => setPurchaseLedger(e.target.value)}
@@ -249,23 +260,23 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
               </div>
               <div>
                 <label className="block font-mono text-[10px] uppercase text-muted">Sales Ledger</label>
-                <input value={salesLedger} onChange={(e) => setSalesLedger(e.target.value)} className="mt-1 w-full border border-border bg-surface px-2 py-1.5 text-xs" />
+                <input list="tally-ledger-options" value={salesLedger} onChange={(e) => setSalesLedger(e.target.value)} className="mt-1 w-full border border-border bg-surface px-2 py-1.5 text-xs" />
               </div>
               <div>
                 <label className="block font-mono text-[10px] uppercase text-muted">CGST Ledger</label>
-                <input value={cgstLedger} onChange={(e) => setCgstLedger(e.target.value)} className="mt-1 w-full border border-border bg-surface px-2 py-1.5 text-xs" />
+                <input list="tally-ledger-options" value={cgstLedger} onChange={(e) => setCgstLedger(e.target.value)} className="mt-1 w-full border border-border bg-surface px-2 py-1.5 text-xs" />
               </div>
               <div>
                 <label className="block font-mono text-[10px] uppercase text-muted">SGST Ledger</label>
-                <input value={sgstLedger} onChange={(e) => setSgstLedger(e.target.value)} className="mt-1 w-full border border-border bg-surface px-2 py-1.5 text-xs" />
+                <input list="tally-ledger-options" value={sgstLedger} onChange={(e) => setSgstLedger(e.target.value)} className="mt-1 w-full border border-border bg-surface px-2 py-1.5 text-xs" />
               </div>
               <div>
                 <label className="block font-mono text-[10px] uppercase text-muted">IGST Ledger</label>
-                <input value={igstLedger} onChange={(e) => setIgstLedger(e.target.value)} className="mt-1 w-full border border-border bg-surface px-2 py-1.5 text-xs" />
+                <input list="tally-ledger-options" value={igstLedger} onChange={(e) => setIgstLedger(e.target.value)} className="mt-1 w-full border border-border bg-surface px-2 py-1.5 text-xs" />
               </div>
               <div>
                 <label className="block font-mono text-[10px] uppercase text-muted">Freight Ledger</label>
-                <input value={freightLedger} onChange={(e) => setFreightLedger(e.target.value)} className="mt-1 w-full border border-border bg-surface px-2 py-1.5 text-xs" />
+                <input list="tally-ledger-options" value={freightLedger} onChange={(e) => setFreightLedger(e.target.value)} className="mt-1 w-full border border-border bg-surface px-2 py-1.5 text-xs" />
               </div>
               <div>
                 <label className="block font-mono text-[10px] uppercase text-muted">Packing Ledger</label>

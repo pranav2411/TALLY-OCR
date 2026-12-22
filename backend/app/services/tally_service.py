@@ -1,3 +1,4 @@
+import html
 import logging
 import re
 import threading
@@ -1041,7 +1042,9 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         if ("<CREATED>1</CREATED>" in res or "<ALTERED>1</ALTERED>" in res) and "<ERRORS>0</ERRORS>" in res:
             return {"success": True, "message": f"{vch_type} #{pi_number} pushed to Tally.", "tally_voucher_number": pi_number}
         err_m = re.search(r"<LINEERROR>(.*?)</LINEERROR>", res, re.DOTALL)
-        err_msg = err_m.group(1).strip() if err_m else f"Tally did not confirm {vch_type} creation."
+        err_msg = html.unescape(err_m.group(1).strip()) if err_m else f"Tally did not confirm {vch_type} creation."
+        if "does not exist" in err_msg.lower():
+            err_msg += " — Open TALLY URL -> Tally Ledger Mapping and select your exact ledger name from Tally."
         return {"success": False, "message": f"Tally Prime: {err_msg}"}
     except Exception as e:
         return {"success": False, "message": f"Tally connection error: {e}"}
@@ -1338,7 +1341,9 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         if ("<CREATED>1</CREATED>" in res or "<ALTERED>1</ALTERED>" in res) and "<ERRORS>0</ERRORS>" in res:
             return {"success": True, "message": f"{vch_type} #{pi_number} pushed to Tally.", "tally_voucher_number": pi_number}
         err_m = re.search(r"<LINEERROR>(.*?)</LINEERROR>", res, re.DOTALL)
-        err_msg = err_m.group(1).strip() if err_m else f"Tally did not confirm {vch_type} creation."
+        err_msg = html.unescape(err_m.group(1).strip()) if err_m else f"Tally did not confirm {vch_type} creation."
+        if "does not exist" in err_msg.lower():
+            err_msg += " — Open TALLY URL -> Tally Ledger Mapping and select your exact ledger name from Tally."
         return {"success": False, "message": f"Tally Prime: {err_msg}"}
     except Exception as e:
         return {"success": False, "message": f"Tally connection error: {e}"}
@@ -1582,7 +1587,9 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         if ("<CREATED>1</CREATED>" in res or "<ALTERED>1</ALTERED>" in res) and "<ERRORS>0</ERRORS>" in res:
             return {"success": True, "message": f"{vch_type} #{pi_number} pushed to Tally.", "tally_voucher_number": pi_number}
         err_m = re.search(r"<LINEERROR>(.*?)</LINEERROR>", res, re.DOTALL)
-        err_msg = err_m.group(1).strip() if err_m else f"Tally did not confirm {vch_type} creation."
+        err_msg = html.unescape(err_m.group(1).strip()) if err_m else f"Tally did not confirm {vch_type} creation."
+        if "does not exist" in err_msg.lower():
+            err_msg += " — Open TALLY URL -> Tally Ledger Mapping and select your exact ledger name from Tally."
         return {"success": False, "message": f"Tally Prime: {err_msg}"}
     except Exception as e:
         return {"success": False, "message": f"Tally connection error: {e}"}
@@ -1996,7 +2003,9 @@ def push_payment_receipt_to_tally(payload: dict) -> dict:
         if ("<CREATED>1</CREATED>" in res or "<ALTERED>1</ALTERED>" in res) and "<ERRORS>0</ERRORS>" in res:
             return {"success": True, "message": f"{vch_type} #{vch_no} pushed to Tally.", "tally_voucher_number": vch_no}
         err_m = re.search(r"<LINEERROR>(.*?)</LINEERROR>", res, re.DOTALL)
-        err_msg = err_m.group(1).strip() if err_m else f"Tally did not confirm {vch_type} creation."
+        err_msg = html.unescape(err_m.group(1).strip()) if err_m else f"Tally did not confirm {vch_type} creation."
+        if "does not exist" in err_msg.lower():
+            err_msg += " — Open TALLY URL -> Tally Ledger Mapping and select your exact ledger name from Tally."
         return {"success": False, "message": f"Tally Prime: {err_msg}"}
     except Exception as e:
         return {"success": False, "message": f"Tally connection error: {e}"}
