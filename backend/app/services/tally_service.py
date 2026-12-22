@@ -1040,7 +1040,7 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
 </ENVELOPE>"""
     try:
         res = send_tally_request(envelope, timeout=20)
-        if ("<CREATED>1</CREATED>" in res or "<ALTERED>1</ALTERED>" in res) and "<ERRORS>0</ERRORS>" in res:
+        if _is_tally_import_success(res):
             return {"success": True, "message": f"{vch_type} #{pi_number} pushed to Tally.", "tally_voucher_number": pi_number}
         err_m = re.search(r"<LINEERROR>(.*?)</LINEERROR>", res, re.DOTALL)
         if err_m:
@@ -1346,7 +1346,7 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
 </ENVELOPE>"""
     try:
         res = send_tally_request(envelope, timeout=20)
-        if ("<CREATED>1</CREATED>" in res or "<ALTERED>1</ALTERED>" in res) and "<ERRORS>0</ERRORS>" in res:
+        if _is_tally_import_success(res):
             return {"success": True, "message": f"{vch_type} #{pi_number} pushed to Tally.", "tally_voucher_number": pi_number}
         err_m = re.search(r"<LINEERROR>(.*?)</LINEERROR>", res, re.DOTALL)
         if err_m:
@@ -1599,7 +1599,7 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
 </ENVELOPE>"""
     try:
         res = send_tally_request(envelope, timeout=20)
-        if ("<CREATED>1</CREATED>" in res or "<ALTERED>1</ALTERED>" in res) and "<ERRORS>0</ERRORS>" in res:
+        if _is_tally_import_success(res):
             return {"success": True, "message": f"{vch_type} #{pi_number} pushed to Tally.", "tally_voucher_number": pi_number}
         err_m = re.search(r"<LINEERROR>(.*?)</LINEERROR>", res, re.DOTALL)
         if err_m:
@@ -1614,6 +1614,21 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         return {"success": False, "message": f"Tally Prime: {err_msg}"}
     except Exception as e:
         return {"success": False, "message": f"Tally connection error: {e}"}
+
+
+def _is_tally_import_success(res: str) -> bool:
+    if not res:
+        return False
+    if re.search(r"<LINEERROR>.*?</LINEERROR>", res, re.DOTALL):
+        return False
+    has_errors_zero = bool(re.search(r"<ERRORS>\s*0\s*</ERRORS>", res))
+    has_created_or_altered = bool(re.search(r"<(?:CREATED|ALTERED)>\s*[1-9]\d*\s*</(?:CREATED|ALTERED)>", res))
+    has_vch_id = bool(re.search(r"<LASTVCHID>\s*[1-9]\d*\s*</LASTVCHID>", res))
+    if has_created_or_altered and (has_errors_zero or has_vch_id):
+        return True
+    if has_vch_id and not re.search(r"<ERRORS>\s*[1-9]\d*\s*</ERRORS>", res):
+        return True
+    return False
 
 
 def _safe_float(raw: Optional[str]) -> float:
