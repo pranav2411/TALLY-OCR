@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { CheckCircle2, Download, FileSpreadsheet, Mail, MessageCircle, Plus, Printer, RefreshCw, Search, Send, Trash2, X } from "lucide-react";
+import { CheckCircle2, Download, FileSpreadsheet, Mail, MessageCircle, Pencil, Plus, Printer, RefreshCw, Search, Send, Trash2, X } from "lucide-react";
 import { apiFetch, API_BASE, downloadModuleExcel, formatDateDMY, formatINR } from "@/lib/api";
 import DateInput from "@/components/DateInput";
 import SearchableInput from "@/components/SearchableInput";
@@ -21,6 +21,7 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
   const [saving, setSaving] = useState(false);
   const [printInv, setPrintInv] = useState(null);
   const [commStatus, setCommStatus] = useState(null);
+  const [editingId, setEditingId] = useState(null);
 
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -148,14 +149,67 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
   const igstAmount = gstType === "IGST" ? gstAmount : 0;
   const grandTotal = subtotal + extraCharges + gstAmount + Number(roundOff || 0);
 
+  function startEdit(inv) {
+    setEditingId(inv.id);
+    setInvoiceNumber(inv.invoice_number || "");
+    setInvoiceDate(inv.invoice_date || new Date().toISOString().slice(0, 10));
+    setCustomerName(inv.customer_name || "");
+    setCustomerGst(inv.customer_gst || "");
+    setSoId(inv.so_id || "");
+    setSoSearch(inv.so_number || "");
+    setGstPercent(Number(inv.gst_percent ?? 18));
+    setGstType(inv.gst_type || "CGST_SGST");
+    setFreightCharges(Number(inv.freight_charges || 0));
+    setPackingCharges(Number(inv.packing_charges || 0));
+    setOtherCharges(Number(inv.other_charges || 0));
+    setOtherChargesLabel(inv.other_charges_label || "");
+    setRoundOff(Number(inv.round_off || 0));
+    setRemarks(inv.remarks || "");
+    setVoucherType(inv.voucher_type || "Sales");
+    setPushToTally(false);
+    setItems(
+      (inv.items && inv.items.length
+        ? inv.items
+        : [{ item_name: "", hsn_code: "", quantity: 1, unit: "pcs", rate: 0, gst_percent: 18 }]
+      ).map((i) => ({
+        item_name: i.item_name || "",
+        hsn_code: i.hsn_code || "",
+        quantity: Number(i.quantity || 1),
+        unit: i.unit || "pcs",
+        rate: Number(i.rate || 0),
+        gst_percent: Number(i.gst_percent ?? inv.gst_percent ?? 18),
+      }))
+    );
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+    setCustomerName("");
+    setCustomerGst("");
+    setSoId("");
+    setSoSearch("");
+    setFreightCharges(0);
+    setPackingCharges(0);
+    setOtherCharges(0);
+    setOtherChargesLabel("");
+    setRoundOff(0);
+    setRemarks("");
+    setPushToTally(true);
+    setItems([{ item_name: "", hsn_code: "", quantity: 1, unit: "pcs", rate: 0, gst_percent: Number(gstPercent || 0) }]);
+    loadData();
+  }
+
   async function handleCreate(e) {
     e.preventDefault();
     const valid = items.filter((i) => i.item_name.trim());
     if (!valid.length) return showAlert("Add at least one item.", "Missing Items");
     setSaving(true);
     try {
-      await apiFetch("/api/sales-invoices", {
-        method: "POST",
+      const url = editingId ? `/api/sales-invoices/${editingId}` : "/api/sales-invoices";
+      const method = editingId ? "PUT" : "POST";
+      await apiFetch(url, {
+        method,
         body: JSON.stringify({
           invoice_number: invoiceNumber,
           invoice_date: invoiceDate,
@@ -183,6 +237,7 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
           })),
         }),
       });
+      setEditingId(null);
       setCustomerName("");
       setCustomerGst("");
       setSoId("");
@@ -193,6 +248,7 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
       setOtherChargesLabel("");
       setRoundOff(0);
       setRemarks("");
+      setPushToTally(true);
       setItems([{ item_name: "", hsn_code: "", quantity: 1, unit: "pcs", rate: 0, gst_percent: Number(gstPercent || 0) }]);
       await loadData();
       onChanged?.();
@@ -480,9 +536,16 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
                 </select>
               </div>
             </div>
-            <button type="submit" disabled={saving} className="bg-foreground px-5 py-2 font-mono text-xs font-medium text-surface transition-colors hover:bg-accent disabled:opacity-50">
-              {saving ? "SAVING INVOICE..." : "SAVE SALES INVOICE"}
-            </button>
+            <div className="flex items-center gap-2">
+              {editingId && (
+                <button type="button" onClick={cancelEdit} className="border border-border bg-background px-4 py-2 font-mono text-xs text-foreground hover:border-foreground">
+                  CANCEL EDIT
+                </button>
+              )}
+              <button type="submit" disabled={saving} className="bg-foreground px-5 py-2 font-mono text-xs font-medium text-surface transition-colors hover:bg-accent disabled:opacity-50">
+                {saving ? "SAVING INVOICE..." : editingId ? "UPDATE SALES INVOICE" : "SAVE SALES INVOICE"}
+              </button>
+            </div>
           </div>
         </form>
       </div>
@@ -624,6 +687,14 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
                         className="inline-flex items-center gap-0.5 border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-foreground hover:border-foreground"
                       >
                         <Mail className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => startEdit(inv)}
+                        title="Edit Sales Invoice"
+                        className="text-muted hover:text-foreground"
+                      >
+                        <Pencil className="h-4 w-4" />
                       </button>
                       <button
                         type="button"

@@ -151,15 +151,7 @@ def list_sales_invoices(db: Session = Depends(get_db)):
     return {"sales_invoices": [serialize_si(r) for r in rows]}
 
 
-@router.post("", status_code=201)
-def create_sales_invoice(payload: SICreate, db: Session = Depends(get_db)):
-    if not payload.items:
-        raise HTTPException(status_code=400, detail="At least one line item is required.")
-    inv_num = (payload.invoice_number or "").strip() or next_si_number(db)
-    if db.query(SalesInvoice).filter(SalesInvoice.invoice_number == inv_num).first():
-        raise HTTPException(status_code=409, detail=f"Sales Invoice {inv_num} already exists.")
-
-    inv_date = (payload.invoice_date or "").strip() or datetime.now().strftime("%Y-%m-%d")
+def _build_si_items_and_totals(payload: SICreate):
     gst_type = (payload.gst_type or "CGST_SGST").strip().upper()
     if gst_type not in {"CGST_SGST", "IGST", "NONE"}:
         gst_type = "CGST_SGST"
@@ -207,6 +199,32 @@ def create_sales_invoice(payload: SICreate, db: Session = Depends(get_db)):
         cgst_amt = sgst_amt = igst_amt = 0.0
 
     grand_total = round(subtotal + extra_charges + gst_total + round_off, 2)
+    return {
+        "gst_type": gst_type,
+        "inv_items": inv_items,
+        "subtotal": subtotal,
+        "gst_total": gst_total,
+        "cgst_amt": cgst_amt,
+        "sgst_amt": sgst_amt,
+        "igst_amt": igst_amt,
+        "freight": freight,
+        "packing": packing,
+        "other": other,
+        "round_off": round_off,
+        "grand_total": grand_total,
+    }
+
+
+@router.post("", status_code=201)
+def create_sales_invoice(payload: SICreate, db: Session = Depends(get_db)):
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="At least one line item is required.")
+    inv_num = (payload.invoice_number or "").strip() or next_si_number(db)
+    if db.query(SalesInvoice).filter(SalesInvoice.invoice_number == inv_num).first():
+        raise HTTPException(status_code=409, detail=f"Sales Invoice {inv_num} already exists.")
+
+    inv_date = (payload.invoice_date or "").strip() or datetime.now().strftime("%Y-%m-%d")
+    calc = _build_si_items_and_totals(payload)
 
     so_num = (payload.so_number or "").strip()
     if payload.so_id:
@@ -232,22 +250,22 @@ def create_sales_invoice(payload: SICreate, db: Session = Depends(get_db)):
         pi_id=payload.pi_id or None,
         pi_number=pi_num,
         remarks=(payload.remarks or "").strip(),
-        gst_percent=0.0 if gst_type == "NONE" else payload.gst_percent,
-        gst_type=gst_type,
-        cgst_amount=cgst_amt,
-        sgst_amount=sgst_amt,
-        igst_amount=igst_amt,
-        freight_charges=freight,
-        packing_charges=packing,
-        other_charges=other,
+        gst_percent=0.0 if calc["gst_type"] == "NONE" else payload.gst_percent,
+        gst_type=calc["gst_type"],
+        cgst_amount=calc["cgst_amt"],
+        sgst_amount=calc["sgst_amt"],
+        igst_amount=calc["igst_amt"],
+        freight_charges=calc["freight"],
+        packing_charges=calc["packing"],
+        other_charges=calc["other"],
         other_charges_label=(payload.other_charges_label or "").strip(),
-        round_off=round_off,
-        subtotal=subtotal,
-        gst_amount=gst_total,
-        grand_total=grand_total,
+        round_off=calc["round_off"],
+        subtotal=calc["subtotal"],
+        gst_amount=calc["gst_total"],
+        grand_total=calc["grand_total"],
         status="ISSUED",
         voucher_type=(payload.voucher_type or "Sales").strip(),
-        items=inv_items,
+        items=calc["inv_items"],
     )
     db.add(inv)
     db.flush()
@@ -259,6 +277,62 @@ def create_sales_invoice(payload: SICreate, db: Session = Depends(get_db)):
         inv.tally_error = None if inv.tally_synced else res.get("message")
         if inv.tally_synced:
             inv.status = "SYNCED_TO_TALLY"
+
+    db.commit()
+    db.refresh(inv)
+    return serialize_si(inv)
+
+
+@router.put("/{inv_id}")
+def update_sales_invoice(inv_id: str, payload: SICreate, db: Session = Depends(get_db)):
+    inv = db.query(SalesInvoice).filter(SalesInvoice.id == inv_id).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Sales Invoice not found.")
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="At least one line item is required.")
+
+    new_num = (payload.invoice_number or "").strip() or inv.invoice_number
+    if new_num != inv.invoice_number:
+        dup = db.query(SalesInvoice).filter(SalesInvoice.invoice_number == new_num, SalesInvoice.id != inv_id).first()
+        if dup:
+            raise HTTPException(status_code=409, detail=f"Sales Invoice {new_num} already exists.")
+
+    calc = _build_si_items_and_totals(payload)
+    inv.invoice_number = new_num
+    inv.invoice_date = (payload.invoice_date or "").strip() or inv.invoice_date
+    inv.customer_name = payload.customer_name.strip() or inv.customer_name
+    inv.customer_gst = (payload.customer_gst or "").strip()
+    inv.so_id = payload.so_id or None
+    inv.so_number = (payload.so_number or "").strip()
+    inv.remarks = (payload.remarks or "").strip()
+    inv.gst_percent = 0.0 if calc["gst_type"] == "NONE" else payload.gst_percent
+    inv.gst_type = calc["gst_type"]
+    inv.cgst_amount = calc["cgst_amt"]
+    inv.sgst_amount = calc["sgst_amt"]
+    inv.igst_amount = calc["igst_amt"]
+    inv.freight_charges = calc["freight"]
+    inv.packing_charges = calc["packing"]
+    inv.other_charges = calc["other"]
+    inv.other_charges_label = (payload.other_charges_label or "").strip()
+    inv.round_off = calc["round_off"]
+    inv.subtotal = calc["subtotal"]
+    inv.gst_amount = calc["gst_total"]
+    inv.grand_total = calc["grand_total"]
+    inv.voucher_type = (payload.voucher_type or "Sales").strip()
+    inv.items.clear()
+    db.flush()
+    inv.items = calc["inv_items"]
+
+    if payload.push_to_tally:
+        res = push_sales_voucher_to_tally(_build_tally_si_payload(inv))
+        inv.tally_synced = bool(res.get("success"))
+        inv.tally_voucher_number = res.get("tally_voucher_number")
+        inv.tally_error = None if inv.tally_synced else res.get("message")
+        if inv.tally_synced:
+            inv.status = "SYNCED_TO_TALLY"
+    else:
+        inv.tally_synced = False
+        inv.status = "ISSUED"
 
     db.commit()
     db.refresh(inv)
