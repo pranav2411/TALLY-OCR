@@ -47,6 +47,22 @@ class Vendor(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
+class Customer(Base):
+    __tablename__ = "customers"
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    name = Column(String(255), unique=True, nullable=False, index=True)
+    gstin = Column(String(50), nullable=True, default="")
+    state = Column(String(100), nullable=True, default="")
+    address = Column(Text, nullable=True, default="")
+    phone = Column(String(50), nullable=True, default="")
+    email = Column(String(150), nullable=True, default="")
+    payment_terms = Column(String(255), nullable=True, default="")
+    tally_synced = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
 class StockItem(Base):
     __tablename__ = "stock_items"
 

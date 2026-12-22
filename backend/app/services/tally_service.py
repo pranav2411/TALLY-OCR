@@ -1813,7 +1813,7 @@ def fetch_tally_outstanding(
             <TYPE>Ledger</TYPE>
             <CHILDOF>{xml_escape(group_name)}</CHILDOF>
             <BELONGSTO>Yes</BELONGSTO>
-            <FETCH>Name, Parent, ClosingBalance, PartyGSTIN, LedgerMobile</FETCH>
+            <FETCH>Name, Parent, ClosingBalance, PartyGSTIN, LedgerMobile, LedgerPhone, Email, LedgerEmail, EmailID, EmailCC</FETCH>
           </COLLECTION>
         </TDLMESSAGE>
       </TDL>
@@ -1843,6 +1843,19 @@ def fetch_tally_outstanding(
         except ValueError:
             return 0.0
 
+    def _extract_contact(content: str) -> Tuple[str, str]:
+        pm = re.search(r"<LEDGERMOBILE[^>]*>([^<]+)</LEDGERMOBILE>", content) or re.search(
+            r"<LEDGERPHONE[^>]*>([^<]+)</LEDGERPHONE>", content
+        )
+        em = (
+            re.search(r"<EMAIL[^>]*>([^<]+)</EMAIL>", content)
+            or re.search(r"<LEDGEREMAIL[^>]*>([^<]+)</LEDGEREMAIL>", content)
+            or re.search(r"<EMAILID[^>]*>([^<]+)</EMAILID>", content)
+            or re.search(r"<EMAILCC[^>]*>([^<]+)</EMAILCC>", content)
+            or re.search(r"([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})", content)
+        )
+        return (clean_xml_text(pm.group(1)) if pm else "", clean_xml_text(em.group(1)) if em else "")
+
     receivables = []
     payables = []
 
@@ -1854,14 +1867,15 @@ def fetch_tally_outstanding(
                 continue
             parent_m = re.search(r"<PARENT[^>]*>([^<]+)</PARENT>", content)
             gst_m = re.search(r"<PARTYGSTIN[^>]*>([^<]+)</PARTYGSTIN>", content)
-            phone_m = re.search(r"<LEDGERMOBILE[^>]*>([^<]+)</LEDGERMOBILE>", content)
+            phone, email = _extract_contact(content)
             receivables.append(
                 {
                     "party_name": clean_xml_text(name),
                     "parent": clean_xml_text(parent_m.group(1)) if parent_m else "Sundry Debtors",
                     "amount": round(abs(bal), 2),
                     "gstin": clean_xml_text(gst_m.group(1)) if gst_m else "",
-                    "phone": clean_xml_text(phone_m.group(1)) if phone_m else "",
+                    "phone": phone,
+                    "email": email,
                 }
             )
 
@@ -1873,14 +1887,15 @@ def fetch_tally_outstanding(
                 continue
             parent_m = re.search(r"<PARENT[^>]*>([^<]+)</PARENT>", content)
             gst_m = re.search(r"<PARTYGSTIN[^>]*>([^<]+)</PARTYGSTIN>", content)
-            phone_m = re.search(r"<LEDGERMOBILE[^>]*>([^<]+)</LEDGERMOBILE>", content)
+            phone, email = _extract_contact(content)
             payables.append(
                 {
                     "party_name": clean_xml_text(name),
                     "parent": clean_xml_text(parent_m.group(1)) if parent_m else "Sundry Creditors",
                     "amount": round(abs(bal), 2),
                     "gstin": clean_xml_text(gst_m.group(1)) if gst_m else "",
-                    "phone": clean_xml_text(phone_m.group(1)) if phone_m else "",
+                    "phone": phone,
+                    "email": email,
                 }
             )
 

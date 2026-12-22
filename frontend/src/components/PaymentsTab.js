@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, CheckCircle2, FileSpreadsheet, RefreshCw, Send, Trash2 } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, CheckCircle2, FileSpreadsheet, Mail, MessageCircle, RefreshCw, Send, Trash2 } from "lucide-react";
 import { apiFetch, downloadModuleExcel, formatDateDMY, formatINR } from "@/lib/api";
 import { useUiDialog } from "@/components/UiDialogProvider";
 import DateInput from "@/components/DateInput";
@@ -25,6 +25,7 @@ export default function PaymentsTab() {
   const [loading, setLoading] = useState(false);
   const [syncingHistory, setSyncingHistory] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [companyName, setCompanyName] = useState("Our Company");
 
   const [voucherType, setVoucherType] = useState("PAYMENT");
   const [voucherNumber, setVoucherNumber] = useState("");
@@ -65,6 +66,11 @@ export default function PaymentsTab() {
 
   useEffect(() => {
     loadAll();
+    apiFetch("/api/tally/settings")
+      .then((s) => {
+        if (s?.tally_company) setCompanyName(s.tally_company);
+      })
+      .catch(() => {});
   }, []);
 
   async function handleTypeChange(nextType) {
@@ -88,6 +94,35 @@ export default function PaymentsTab() {
     } finally {
       setSyncingHistory(false);
     }
+  }
+
+  function buildReminderText(r) {
+    const asOf = formatDateDMY(toDate || today);
+    return (
+      `Dear ${r.party_name},\n\n` +
+      `This is a polite payment reminder from ${companyName}.\n` +
+      `Your outstanding balance as on ${asOf} is ${formatINR(r.amount)}.\n\n` +
+      `Kindly arrange the payment at the earliest and share the transaction reference.\n\n` +
+      `Thank you,\n${companyName}`
+    );
+  }
+
+  function handleWhatsAppReminder(r) {
+    const msg = buildReminderText(r);
+    const digits = String(r.phone || "").replace(/\D/g, "");
+    const phoneParam = digits.length === 10 ? `91${digits}` : digits;
+    const url = phoneParam
+      ? `https://wa.me/${phoneParam}?text=${encodeURIComponent(msg)}`
+      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    window.open(url, "_blank");
+  }
+
+  function handleEmailReminder(r) {
+    const asOf = formatDateDMY(toDate || today);
+    const subject = `Payment Reminder: ${formatINR(r.amount)} Outstanding as on ${asOf} — ${companyName}`;
+    const body = buildReminderText(r);
+    const to = (r.email || "").trim();
+    window.open(`mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`, "_blank");
   }
 
   function prefillFromParty(type, party, amt) {
@@ -232,12 +267,31 @@ export default function PaymentsTab() {
                     <td className="px-2.5 py-1.5 font-medium">{r.party_name}</td>
                     <td className="px-2.5 py-1.5 text-right font-mono font-semibold">{formatINR(r.amount)}</td>
                     <td className="px-2.5 py-1.5 text-right">
-                      <button
-                        onClick={() => prefillFromParty("RECEIPT", r.party_name, r.amount)}
-                        className="border border-border bg-background px-2 py-0.5 font-mono text-[10px] text-foreground hover:bg-foreground hover:text-surface"
-                      >
-                        RECEIVE
-                      </button>
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleWhatsAppReminder(r)}
+                          title={r.phone ? `WhatsApp ${r.phone}` : "Send WhatsApp Reminder"}
+                          className="inline-flex items-center gap-0.5 border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] text-emerald-800 hover:bg-emerald-700 hover:text-white"
+                        >
+                          <MessageCircle className="h-3 w-3" /> WA
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleEmailReminder(r)}
+                          title={r.email ? `Email ${r.email}` : "Send Email Reminder"}
+                          className="inline-flex items-center gap-0.5 border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-foreground hover:border-foreground"
+                        >
+                          <Mail className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => prefillFromParty("RECEIPT", r.party_name, r.amount)}
+                          className="border border-border bg-background px-2 py-0.5 font-mono text-[10px] text-foreground hover:bg-foreground hover:text-surface"
+                        >
+                          RECEIVE
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
