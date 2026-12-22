@@ -1047,9 +1047,8 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
             err_msg = html.unescape(err_m.group(1).strip())
         else:
             logger.warning(f"Tally {vch_type} push unexpected response: {res[:1200]}")
-            plain = html.unescape(re.sub(r"<[^>]+>", " ", res or "")).strip()
-            plain = re.sub(r"\s+", " ", plain)[:220]
-            err_msg = f"Tally did not confirm {vch_type} creation. ({plain or 'empty response'})"
+            compact_xml = re.sub(r"\s+", " ", (res or "")).strip()[:450]
+            err_msg = f"Tally did not confirm {vch_type} creation. ({compact_xml or 'empty response'})"
         if "does not exist" in err_msg.lower():
             err_msg += " — Open TALLY URL -> Tally Ledger Mapping and select your exact ledger name from Tally."
         return {"success": False, "message": f"Tally Prime: {err_msg}"}
@@ -1353,9 +1352,8 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
             err_msg = html.unescape(err_m.group(1).strip())
         else:
             logger.warning(f"Tally {vch_type} push unexpected response: {res[:1200]}")
-            plain = html.unescape(re.sub(r"<[^>]+>", " ", res or "")).strip()
-            plain = re.sub(r"\s+", " ", plain)[:220]
-            err_msg = f"Tally did not confirm {vch_type} creation. ({plain or 'empty response'})"
+            compact_xml = re.sub(r"\s+", " ", (res or "")).strip()[:450]
+            err_msg = f"Tally did not confirm {vch_type} creation. ({compact_xml or 'empty response'})"
         if "does not exist" in err_msg.lower():
             err_msg += " — Open TALLY URL -> Tally Ledger Mapping and select your exact ledger name from Tally."
         return {"success": False, "message": f"Tally Prime: {err_msg}"}
@@ -1606,9 +1604,8 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
             err_msg = html.unescape(err_m.group(1).strip())
         else:
             logger.warning(f"Tally {vch_type} push unexpected response: {res[:1200]}")
-            plain = html.unescape(re.sub(r"<[^>]+>", " ", res or "")).strip()
-            plain = re.sub(r"\s+", " ", plain)[:220]
-            err_msg = f"Tally did not confirm {vch_type} creation. ({plain or 'empty response'})"
+            compact_xml = re.sub(r"\s+", " ", (res or "")).strip()[:450]
+            err_msg = f"Tally did not confirm {vch_type} creation. ({compact_xml or 'empty response'})"
         if "does not exist" in err_msg.lower():
             err_msg += " — Open TALLY URL -> Tally Ledger Mapping and select your exact ledger name from Tally."
         return {"success": False, "message": f"Tally Prime: {err_msg}"}
