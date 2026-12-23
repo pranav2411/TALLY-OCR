@@ -1018,21 +1018,21 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         if lamt > 0:
             extra_total = round(extra_total + lamt, 2)
             extra_xml.append(
-                f"""<ALLLEDGERENTRIES.LIST>
+                f"""<LEDGERENTRIES.LIST>
             <LEDGERNAME>{xml_escape(lname)}</LEDGERNAME>
             <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
             <AMOUNT>{lamt:g}</AMOUNT>
-          </ALLLEDGERENTRIES.LIST>"""
+          </LEDGERENTRIES.LIST>"""
             )
     if ro_amt != 0:
         is_pos = "No" if ro_amt > 0 else "Yes"
         amt_str = f"{ro_amt:g}" if ro_amt > 0 else f"-{abs(ro_amt):g}"
         extra_xml.append(
-            f"""<ALLLEDGERENTRIES.LIST>
+            f"""<LEDGERENTRIES.LIST>
             <LEDGERNAME>{xml_escape(lmap["round_off_ledger"])}</LEDGERNAME>
             <ISDEEMEDPOSITIVE>{is_pos}</ISDEEMEDPOSITIVE>
             <AMOUNT>{amt_str}</AMOUNT>
-          </ALLLEDGERENTRIES.LIST>"""
+          </LEDGERENTRIES.LIST>"""
         )
 
     grand_total = round(items_total + extra_total + ro_amt, 2)
@@ -1065,12 +1065,12 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
           <PARTYNAME>{xml_escape(customer_name)}</PARTYNAME>
           <BASICBASEPARTYNAME>{xml_escape(customer_name)}</BASICBASEPARTYNAME>
           <NARRATION>Proforma/Sales {xml_escape(pi_number)} for {xml_escape(customer_name)}</NARRATION>
-          <ALLLEDGERENTRIES.LIST>
+          <LEDGERENTRIES.LIST>
             <LEDGERNAME>{xml_escape(customer_name)}</LEDGERNAME>
             <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
             <ISPARTYLEDGER>Yes</ISPARTYLEDGER>
             <AMOUNT>-{grand_total:g}</AMOUNT>
-          </ALLLEDGERENTRIES.LIST>
+          </LEDGERENTRIES.LIST>
           {"".join(extra_xml)}
           {"".join(inventory_xml)}
         </VOUCHER>
@@ -1363,21 +1363,21 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         if lamt > 0:
             extra_total = round(extra_total + lamt, 2)
             extra_xml.append(
-                f"""<ALLLEDGERENTRIES.LIST>
+                f"""<LEDGERENTRIES.LIST>
             <LEDGERNAME>{xml_escape(lname)}</LEDGERNAME>
             <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
             <AMOUNT>{lamt:g}</AMOUNT>
-          </ALLLEDGERENTRIES.LIST>"""
+          </LEDGERENTRIES.LIST>"""
             )
     if ro_amt != 0:
         is_pos = "No" if ro_amt > 0 else "Yes"
         amt_str = f"{ro_amt:g}" if ro_amt > 0 else f"-{abs(ro_amt):g}"
         extra_xml.append(
-            f"""<ALLLEDGERENTRIES.LIST>
+            f"""<LEDGERENTRIES.LIST>
             <LEDGERNAME>{xml_escape(lmap["round_off_ledger"])}</LEDGERNAME>
             <ISDEEMEDPOSITIVE>{is_pos}</ISDEEMEDPOSITIVE>
             <AMOUNT>{amt_str}</AMOUNT>
-          </ALLLEDGERENTRIES.LIST>"""
+          </LEDGERENTRIES.LIST>"""
         )
 
     grand_total = round(items_total + extra_total + ro_amt, 2)
@@ -1410,12 +1410,12 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
           <PARTYNAME>{xml_escape(customer_name)}</PARTYNAME>
           <BASICBASEPARTYNAME>{xml_escape(customer_name)}</BASICBASEPARTYNAME>
           <NARRATION>Proforma/Sales {xml_escape(pi_number)} for {xml_escape(customer_name)}</NARRATION>
-          <ALLLEDGERENTRIES.LIST>
+          <LEDGERENTRIES.LIST>
             <LEDGERNAME>{xml_escape(customer_name)}</LEDGERNAME>
             <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
             <ISPARTYLEDGER>Yes</ISPARTYLEDGER>
             <AMOUNT>-{grand_total:g}</AMOUNT>
-          </ALLLEDGERENTRIES.LIST>
+          </LEDGERENTRIES.LIST>
           {"".join(extra_xml)}
           {"".join(inventory_xml)}
         </VOUCHER>
@@ -1655,21 +1655,21 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         if lamt > 0:
             extra_total = round(extra_total + lamt, 2)
             extra_xml.append(
-                f"""<ALLLEDGERENTRIES.LIST>
+                f"""<LEDGERENTRIES.LIST>
             <LEDGERNAME>{xml_escape(lname)}</LEDGERNAME>
             <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
             <AMOUNT>{lamt:g}</AMOUNT>
-          </ALLLEDGERENTRIES.LIST>"""
+          </LEDGERENTRIES.LIST>"""
             )
     if ro_amt != 0:
         is_pos = "No" if ro_amt > 0 else "Yes"
         amt_str = f"{ro_amt:g}" if ro_amt > 0 else f"-{abs(ro_amt):g}"
         extra_xml.append(
-            f"""<ALLLEDGERENTRIES.LIST>
+            f"""<LEDGERENTRIES.LIST>
             <LEDGERNAME>{xml_escape(lmap["round_off_ledger"])}</LEDGERNAME>
             <ISDEEMEDPOSITIVE>{is_pos}</ISDEEMEDPOSITIVE>
             <AMOUNT>{amt_str}</AMOUNT>
-          </ALLLEDGERENTRIES.LIST>"""
+          </LEDGERENTRIES.LIST>"""
         )
 
     grand_total = round(items_total + extra_total + ro_amt, 2)
@@ -1702,12 +1702,12 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
           <PARTYNAME>{xml_escape(customer_name)}</PARTYNAME>
           <BASICBASEPARTYNAME>{xml_escape(customer_name)}</BASICBASEPARTYNAME>
           <NARRATION>Proforma/Sales {xml_escape(pi_number)} for {xml_escape(customer_name)}</NARRATION>
-          <ALLLEDGERENTRIES.LIST>
+          <LEDGERENTRIES.LIST>
             <LEDGERNAME>{xml_escape(customer_name)}</LEDGERNAME>
             <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
             <ISPARTYLEDGER>Yes</ISPARTYLEDGER>
             <AMOUNT>-{grand_total:g}</AMOUNT>
-          </ALLLEDGERENTRIES.LIST>
+          </LEDGERENTRIES.LIST>
           {"".join(extra_xml)}
           {"".join(inventory_xml)}
         </VOUCHER>
