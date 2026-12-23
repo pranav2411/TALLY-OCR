@@ -968,19 +968,27 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
     except Exception:
         pass
 
+    stock_map = {}
+    try:
+        stock_map = {str(s.get("name") or "").strip().lower(): s for s in fetch_tally_stock_items(limit=25000)}
+    except Exception:
+        pass
+
     inventory_xml = []
     items_total = 0.0
     for it in pi_payload.get("items") or []:
         it_name = str(it.get("product_name") or it.get("item_name") or "Product").strip()
         qty = float(it.get("quantity") or 1.0)
-        unit = normalize_tally_unit(it.get("unit") or "pcs")
+        existing_item = stock_map.get(it_name.lower())
+        unit = ((existing_item.get("unit") or "").strip() if existing_item else "") or str(it.get("unit") or "").strip() or "NOS"
         rate = float(it.get("rate") or 0.0)
         amt = round(float(it.get("amount") or (qty * rate)), 2)
         items_total = round(items_total + amt, 2)
-        try:
-            create_tally_stock_item(it_name, unit=unit, parent_group="Primary")
-        except Exception:
-            pass
+        if not existing_item:
+            try:
+                create_tally_stock_item(it_name, unit=unit, parent_group="Primary")
+            except Exception:
+                pass
         inventory_xml.append(
             f"""<ALLINVENTORYENTRIES.LIST>
           <STOCKITEMNAME>{xml_escape(it_name)}</STOCKITEMNAME>
@@ -1305,19 +1313,27 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
     except Exception:
         pass
 
+    stock_map = {}
+    try:
+        stock_map = {str(s.get("name") or "").strip().lower(): s for s in fetch_tally_stock_items(limit=25000)}
+    except Exception:
+        pass
+
     inventory_xml = []
     items_total = 0.0
     for it in pi_payload.get("items") or []:
         it_name = str(it.get("product_name") or it.get("item_name") or "Product").strip()
         qty = float(it.get("quantity") or 1.0)
-        unit = normalize_tally_unit(it.get("unit") or "pcs")
+        existing_item = stock_map.get(it_name.lower())
+        unit = ((existing_item.get("unit") or "").strip() if existing_item else "") or str(it.get("unit") or "").strip() or "NOS"
         rate = float(it.get("rate") or 0.0)
         amt = round(float(it.get("amount") or (qty * rate)), 2)
         items_total = round(items_total + amt, 2)
-        try:
-            create_tally_stock_item(it_name, unit=unit, parent_group="Primary")
-        except Exception:
-            pass
+        if not existing_item:
+            try:
+                create_tally_stock_item(it_name, unit=unit, parent_group="Primary")
+            except Exception:
+                pass
         inventory_xml.append(
             f"""<ALLINVENTORYENTRIES.LIST>
           <STOCKITEMNAME>{xml_escape(it_name)}</STOCKITEMNAME>
@@ -1589,19 +1605,27 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
     except Exception:
         pass
 
+    stock_map = {}
+    try:
+        stock_map = {str(s.get("name") or "").strip().lower(): s for s in fetch_tally_stock_items(limit=25000)}
+    except Exception:
+        pass
+
     inventory_xml = []
     items_total = 0.0
     for it in pi_payload.get("items") or []:
         it_name = str(it.get("product_name") or it.get("item_name") or "Product").strip()
         qty = float(it.get("quantity") or 1.0)
-        unit = normalize_tally_unit(it.get("unit") or "pcs")
+        existing_item = stock_map.get(it_name.lower())
+        unit = ((existing_item.get("unit") or "").strip() if existing_item else "") or str(it.get("unit") or "").strip() or "NOS"
         rate = float(it.get("rate") or 0.0)
         amt = round(float(it.get("amount") or (qty * rate)), 2)
         items_total = round(items_total + amt, 2)
-        try:
-            create_tally_stock_item(it_name, unit=unit, parent_group="Primary")
-        except Exception:
-            pass
+        if not existing_item:
+            try:
+                create_tally_stock_item(it_name, unit=unit, parent_group="Primary")
+            except Exception:
+                pass
         inventory_xml.append(
             f"""<ALLINVENTORYENTRIES.LIST>
           <STOCKITEMNAME>{xml_escape(it_name)}</STOCKITEMNAME>
