@@ -11,6 +11,7 @@ import {
   LayoutDashboard,
   Receipt,
   RefreshCw,
+  Scale,
   ScanLine,
   Settings,
   ShoppingCart,
@@ -31,6 +32,7 @@ import OcrInvoicesTab from "@/components/OcrInvoicesTab";
 import VendorsTab from "@/components/VendorsTab";
 import PaymentsTab from "@/components/PaymentsTab";
 import ReportsTab from "@/components/ReportsTab";
+import BalanceSheetTab from "@/components/BalanceSheetTab";
 import LicenseGate from "@/components/LicenseGate";
 
 const NAV_ITEMS = [
@@ -46,6 +48,7 @@ const NAV_ITEMS = [
   { id: "vendors", label: "Vendors", icon: Building2 },
   { id: "payments", label: "Payments & Dues", icon: Wallet },
   { id: "reports", label: "Reports", icon: BarChart3 },
+  { id: "balance_sheet", label: "Balance Sheet", icon: Scale },
 ];
 
 export default function HomePage() {
@@ -447,6 +450,11 @@ export default function HomePage() {
         {(overviewReady || activeTab === "reports") && enabledTabs.reports !== false && (
           <div className={activeTab === "reports" ? "" : "hidden"}>
             <ReportsTab />
+          </div>
+        )}
+        {(overviewReady || activeTab === "balance_sheet") && enabledTabs.balance_sheet !== false && (
+          <div className={activeTab === "balance_sheet" ? "" : "hidden"}>
+            <BalanceSheetTab />
           </div>
         )}
       </main>

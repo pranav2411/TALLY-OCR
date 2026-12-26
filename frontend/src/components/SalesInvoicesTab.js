@@ -350,7 +350,9 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
       <div className="border border-border bg-surface p-5 no-print">
         <div className="border-b border-border pb-3">
           <span className="font-mono text-[10px] uppercase tracking-wider text-accent">Sales Billing</span>
-          <h3 className="text-base font-semibold tracking-tight text-foreground">Create Sales Invoice</h3>
+          <h3 className="text-base font-semibold tracking-tight text-foreground">
+            {editingId ? `Edit Sales Invoice (${invoiceNumber})` : "Create Sales Invoice"}
+          </h3>
         </div>
 
         <form onSubmit={handleCreate} className="mt-4 space-y-4">

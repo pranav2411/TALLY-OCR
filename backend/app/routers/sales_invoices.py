@@ -109,8 +109,10 @@ def serialize_si(inv: SalesInvoice) -> dict:
     }
 
 
-def _build_tally_si_payload(inv: SalesInvoice) -> dict:
+def _build_tally_si_payload(inv: SalesInvoice, action: str = "Create") -> dict:
     return {
+        "remote_id": f"TALLY-SI-{inv.id}",
+        "action": action,
         "pi_number": inv.invoice_number,
         "pi_date": inv.invoice_date,
         "customer_name": inv.customer_name,
@@ -271,7 +273,8 @@ def create_sales_invoice(payload: SICreate, db: Session = Depends(get_db)):
     db.flush()
 
     if payload.push_to_tally:
-        res = push_sales_voucher_to_tally(_build_tally_si_payload(inv))
+        vch_action = "Alter" if inv.tally_synced else "Create"
+        res = push_sales_voucher_to_tally(_build_tally_si_payload(inv, action=vch_action))
         inv.tally_synced = bool(res.get("success"))
         inv.tally_voucher_number = res.get("tally_voucher_number")
         inv.tally_error = None if inv.tally_synced else res.get("message")
@@ -324,7 +327,8 @@ def update_sales_invoice(inv_id: str, payload: SICreate, db: Session = Depends(g
     inv.items = calc["inv_items"]
 
     if payload.push_to_tally:
-        res = push_sales_voucher_to_tally(_build_tally_si_payload(inv))
+        vch_action = "Alter" if inv.tally_synced else "Create"
+        res = push_sales_voucher_to_tally(_build_tally_si_payload(inv, action=vch_action))
         inv.tally_synced = bool(res.get("success"))
         inv.tally_voucher_number = res.get("tally_voucher_number")
         inv.tally_error = None if inv.tally_synced else res.get("message")

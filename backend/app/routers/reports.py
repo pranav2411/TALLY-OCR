@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import PurchaseOrder, SalesInvoice, SalesOrder, ScannedInvoice
-from app.services.tally_service import fetch_tally_vouchers, get_runtime_tally_config
+from app.services.tally_service import fetch_tally_balance_sheet, fetch_tally_vouchers, get_available_fys, get_runtime_tally_config
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
@@ -1063,6 +1063,73 @@ def download_all_items_excel(
     wb.save(out)
     safe_grp = "".join(c if c.isalnum() or c in "-_" else "_" for c in (data["group_filter"] or "All"))[:30]
     filename = f"All_Stock_Items_{safe_grp}_{_dmy(f_date)}_to_{_dmy(t_date)}.xlsx"
+    return Response(
+        content=out.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/balance-sheet")
+def get_balance_sheet(from_date: Optional[str] = None, to_date: Optional[str] = None):
+    try:
+        return fetch_tally_balance_sheet(from_date=from_date or "", to_date=to_date or "")
+    except Exception as e:
+        return {
+            "company": "",
+            "from_date": from_date or "",
+            "to_date": to_date or "",
+            "liabilities": [],
+            "assets": [],
+            "liabilities_total": 0.0,
+            "assets_total": 0.0,
+            "available_fys": get_available_fys(),
+            "error": str(e),
+        }
+
+
+@router.get("/balance-sheet/excel")
+def export_balance_sheet_excel(from_date: Optional[str] = None, to_date: Optional[str] = None):
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill
+
+    data = fetch_tally_balance_sheet(from_date=from_date or "", to_date=to_date or "")
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Balance Sheet"
+    bold_font = Font(bold=True)
+    header_fill = PatternFill(start_color="F3F4F6", end_color="F3F4F6", fill_type="solid")
+
+    ws.append(["Company", data.get("company") or "", "Period", f"{_dmy(data.get('from_date'))} to {_dmy(data.get('to_date'))}"])
+    ws.append([])
+    ws.append(["Liabilities", "Amount (INR)", "Assets", "Amount (INR)"])
+    for cell in ws[3]:
+        cell.font = bold_font
+        cell.fill = header_fill
+
+    liabs = data.get("liabilities") or []
+    assets = data.get("assets") or []
+    max_len = max(len(liabs), len(assets))
+    for i in range(max_len):
+        l_row = liabs[i] if i < len(liabs) else None
+        a_row = assets[i] if i < len(assets) else None
+        l_name = (("   " + l_row["name"]) if l_row["is_sub"] else l_row["name"]) if l_row else ""
+        l_amt = l_row["amount"] if l_row else ""
+        a_name = (("   " + a_row["name"]) if a_row["is_sub"] else a_row["name"]) if a_row else ""
+        a_amt = a_row["amount"] if a_row else ""
+        ws.append([l_name, l_amt, a_name, a_amt])
+
+    ws.append(["Total Liabilities", data.get("liabilities_total", 0), "Total Assets", data.get("assets_total", 0)])
+    for cell in ws[ws.max_row]:
+        cell.font = bold_font
+
+    for col in ws.columns:
+        max_w = max((len(str(c.value or "")) for c in col), default=12)
+        ws.column_dimensions[col[0].column_letter].width = min(max(max_w + 3, 14), 44)
+
+    out = BytesIO()
+    wb.save(out)
+    filename = f"Balance_Sheet_{_dmy(data.get('from_date'))}_to_{_dmy(data.get('to_date'))}.xlsx"
     return Response(
         content=out.getvalue(),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

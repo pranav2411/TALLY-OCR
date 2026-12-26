@@ -911,191 +911,6 @@ def create_tally_purchase_order(po_payload: dict) -> dict:
         return {"success": False, "message": f"Tally connection error: {e}"}
 
 
-def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
-    _, company_name, _, _ = get_runtime_tally_config()
-    lmap = get_ledger_mapping_config()
-    pi_number = str(pi_payload.get("pi_number") or "").strip()
-    customer_name = str(pi_payload.get("customer_name") or "").strip()
-    if not pi_number or not customer_name:
-        return {"success": False, "message": "PI Number and Customer Name are required."}
-
-    try:
-        create_tally_ledger(customer_name, parent_group="Sundry Debtors", gstin=str(pi_payload.get("customer_gst") or ""))
-    except Exception as e:
-        logger.warning(f"Customer ledger ensure warning: {e}")
-
-    raw_date = str(pi_payload.get("pi_date") or "").strip()
-    try:
-        tally_date = datetime.strptime(raw_date[:10], "%Y-%m-%d").strftime("%Y%m%d") if raw_date else datetime.now().strftime("%Y%m%d")
-    except Exception:
-        tally_date = datetime.now().strftime("%Y%m%d")
-
-    sales_ledger = lmap["sales_ledger"]
-    cgst_amt = round(float(pi_payload.get("cgst_amount") or 0), 2)
-    sgst_amt = round(float(pi_payload.get("sgst_amount") or 0), 2)
-    igst_amt = round(float(pi_payload.get("igst_amount") or 0), 2)
-    if cgst_amt == 0 and sgst_amt == 0 and igst_amt == 0 and float(pi_payload.get("gst_amount") or 0) > 0:
-        if str(pi_payload.get("gst_type") or "").upper() == "IGST":
-            igst_amt = round(float(pi_payload.get("gst_amount") or 0), 2)
-        else:
-            cgst_amt = round(float(pi_payload.get("gst_amount") or 0) / 2.0, 2)
-            sgst_amt = round(float(pi_payload.get("gst_amount") or 0) - cgst_amt, 2)
-
-    charge_ledgers = [
-        (lmap["packing_ledger"], round(float(pi_payload.get("packing_charges") or 0), 2)),
-        (lmap["freight_ledger"], round(float(pi_payload.get("freight_charges") or 0), 2)),
-        ("Installation Charges", round(float(pi_payload.get("installation_charges") or 0), 2)),
-        (str(pi_payload.get("other_charges_label") or "").strip() or lmap["other_ledger"], round(float(pi_payload.get("other_charges") or 0), 2)),
-        (lmap["cgst_ledger"], cgst_amt),
-        (lmap["sgst_ledger"], sgst_amt),
-        (lmap["igst_ledger"], igst_amt),
-    ]
-    ro_amt = round(float(pi_payload.get("round_off") or 0), 2)
-
-    # Pre-check that all referenced ledgers exist in Tally so Tally doesn't drop them into Import Exceptions
-    try:
-        tally_ledgers_set = {str(l.get("name") or "").strip().lower() for l in fetch_tally_ledgers(limit=5000)}
-        if tally_ledgers_set:
-            required_ledgers = [sales_ledger] + [ln for ln, amt in charge_ledgers if amt > 0]
-            if ro_amt != 0:
-                required_ledgers.append(lmap["round_off_ledger"])
-            missing = [ln for ln in required_ledgers if ln and ln.strip().lower() not in tally_ledgers_set]
-            if missing:
-                return {
-                    "success": False,
-                    "message": f"Missing Ledger(s) in Tally: {', '.join(missing)}. Open TALLY URL -> Tally Ledger Mapping and select your exact Tally ledger names.",
-                }
-    except Exception:
-        pass
-
-    stock_map = {}
-    try:
-        stock_map = {str(s.get("name") or "").strip().lower(): s for s in fetch_tally_stock_items(limit=25000)}
-    except Exception:
-        pass
-
-    inventory_xml = []
-    items_total = 0.0
-    for it in pi_payload.get("items") or []:
-        it_name = str(it.get("product_name") or it.get("item_name") or "Product").strip()
-        qty = float(it.get("quantity") or 1.0)
-        existing_item = stock_map.get(it_name.lower())
-        unit = ((existing_item.get("unit") or "").strip() if existing_item else "") or str(it.get("unit") or "").strip() or "NOS"
-        rate = float(it.get("rate") or 0.0)
-        amt = round(float(it.get("amount") or (qty * rate)), 2)
-        items_total = round(items_total + amt, 2)
-        if not existing_item:
-            try:
-                create_tally_stock_item(it_name, unit=unit, parent_group="Primary")
-            except Exception:
-                pass
-        inventory_xml.append(
-            f"""<ALLINVENTORYENTRIES.LIST>
-          <STOCKITEMNAME>{xml_escape(it_name)}</STOCKITEMNAME>
-          <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
-          <RATE>{rate:g} / {xml_escape(unit)}</RATE>
-          <AMOUNT>{amt:g}</AMOUNT>
-          <ACTUALQTY> {qty:g} {xml_escape(unit)}</ACTUALQTY>
-          <BILLEDQTY> {qty:g} {xml_escape(unit)}</BILLEDQTY>
-          <BATCHALLOCATIONS.LIST>
-            <GODOWNNAME>Main Location</GODOWNNAME>
-            <BATCHNAME>Primary Batch</BATCHNAME>
-            <AMOUNT>{amt:g}</AMOUNT>
-            <ACTUALQTY> {qty:g} {xml_escape(unit)}</ACTUALQTY>
-            <BILLEDQTY> {qty:g} {xml_escape(unit)}</BILLEDQTY>
-          </BATCHALLOCATIONS.LIST>
-          <ACCOUNTINGALLOCATIONS.LIST>
-            <LEDGERNAME>{xml_escape(sales_ledger)}</LEDGERNAME>
-            <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
-            <AMOUNT>{amt:g}</AMOUNT>
-          </ACCOUNTINGALLOCATIONS.LIST>
-        </ALLINVENTORYENTRIES.LIST>"""
-        )
-
-    extra_xml = []
-    extra_total = 0.0
-    for lname, lamt in charge_ledgers:
-        if lamt > 0:
-            extra_total = round(extra_total + lamt, 2)
-            extra_xml.append(
-                f"""<LEDGERENTRIES.LIST>
-            <LEDGERNAME>{xml_escape(lname)}</LEDGERNAME>
-            <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
-            <AMOUNT>{lamt:g}</AMOUNT>
-          </LEDGERENTRIES.LIST>"""
-            )
-    if ro_amt != 0:
-        is_pos = "No" if ro_amt > 0 else "Yes"
-        amt_str = f"{ro_amt:g}" if ro_amt > 0 else f"-{abs(ro_amt):g}"
-        extra_xml.append(
-            f"""<LEDGERENTRIES.LIST>
-            <LEDGERNAME>{xml_escape(lmap["round_off_ledger"])}</LEDGERNAME>
-            <ISDEEMEDPOSITIVE>{is_pos}</ISDEEMEDPOSITIVE>
-            <AMOUNT>{amt_str}</AMOUNT>
-          </LEDGERENTRIES.LIST>"""
-        )
-
-    grand_total = round(items_total + extra_total + ro_amt, 2)
-    remote_id = f"TALLY-PI-{pi_number}-{uuid.uuid4().hex[:8]}"
-    vch_type = str(pi_payload.get("voucher_type") or "Sales").strip() or "Sales"
-
-    envelope = f"""<ENVELOPE>
-  <HEADER>
-    <VERSION>1</VERSION>
-    <TALLYREQUEST>Import</TALLYREQUEST>
-    <TYPE>Data</TYPE>
-    <ID>Vouchers</ID>
-  </HEADER>
-  <BODY>
-    <DESC>
-      <STATICVARIABLES>
-        <SVCURRENTCOMPANY>{xml_escape(company_name)}</SVCURRENTCOMPANY>
-      </STATICVARIABLES>
-    </DESC>
-    <DATA>
-      <TALLYMESSAGE xmlns:UDF="TallyUDF">
-        <VOUCHER REMOTEID="{remote_id}" VCHTYPE="{xml_escape(vch_type)}" ACTION="Create" OBJVIEW="Invoice Voucher View">
-          <DATE>{tally_date}</DATE>
-          <VOUCHERTYPENAME>{xml_escape(vch_type)}</VOUCHERTYPENAME>
-          <PERSISTEDVIEW>Invoice Voucher View</PERSISTEDVIEW>
-          <ISINVOICE>Yes</ISINVOICE>
-          <VOUCHERNUMBER>{xml_escape(pi_number)}</VOUCHERNUMBER>
-          <REFERENCE>{xml_escape(pi_number)}</REFERENCE>
-          <PARTYLEDGERNAME>{xml_escape(customer_name)}</PARTYLEDGERNAME>
-          <PARTYNAME>{xml_escape(customer_name)}</PARTYNAME>
-          <BASICBASEPARTYNAME>{xml_escape(customer_name)}</BASICBASEPARTYNAME>
-          <NARRATION>Proforma/Sales {xml_escape(pi_number)} for {xml_escape(customer_name)}</NARRATION>
-          <LEDGERENTRIES.LIST>
-            <LEDGERNAME>{xml_escape(customer_name)}</LEDGERNAME>
-            <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
-            <ISPARTYLEDGER>Yes</ISPARTYLEDGER>
-            <AMOUNT>-{grand_total:g}</AMOUNT>
-          </LEDGERENTRIES.LIST>
-          {"".join(extra_xml)}
-          {"".join(inventory_xml)}
-        </VOUCHER>
-      </TALLYMESSAGE>
-    </DATA>
-  </BODY>
-</ENVELOPE>"""
-    try:
-        res = send_tally_request(envelope, timeout=20)
-        if _is_tally_import_success(res):
-            return {"success": True, "message": f"{vch_type} #{pi_number} pushed to Tally.", "tally_voucher_number": pi_number}
-        err_m = re.search(r"<LINEERROR>(.*?)</LINEERROR>", res, re.DOTALL)
-        if err_m:
-            err_msg = html.unescape(err_m.group(1).strip())
-        else:
-            logger.warning(f"Tally {vch_type} push unexpected response: {res[:1200]}")
-            compact_xml = re.sub(r"\s+", " ", (res or "")).strip()[:450]
-            err_msg = f"Tally did not confirm {vch_type} creation. ({compact_xml or 'empty response'})"
-        if "does not exist" in err_msg.lower():
-            err_msg += " — Open TALLY URL -> Tally Ledger Mapping and select your exact ledger name from Tally."
-        return {"success": False, "message": f"Tally Prime: {err_msg}"}
-    except Exception as e:
-        return {"success": False, "message": f"Tally connection error: {e}"}
-
-
 def push_purchase_voucher_to_tally(
     date_str: str,
     invoice_number: str,
@@ -1251,191 +1066,6 @@ def push_purchase_voucher_to_tally(
             return {"success": True, "message": f"Purchase Voucher #{invoice_number} pushed to Tally."}
         err_m = re.search(r"<LINEERROR>(.*?)</LINEERROR>", res, re.DOTALL)
         err_msg = err_m.group(1).strip() if err_m else "Tally did not confirm Purchase Voucher."
-        return {"success": False, "message": f"Tally Prime: {err_msg}"}
-    except Exception as e:
-        return {"success": False, "message": f"Tally connection error: {e}"}
-
-
-def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
-    _, company_name, _, _ = get_runtime_tally_config()
-    lmap = get_ledger_mapping_config()
-    pi_number = str(pi_payload.get("pi_number") or "").strip()
-    customer_name = str(pi_payload.get("customer_name") or "").strip()
-    if not pi_number or not customer_name:
-        return {"success": False, "message": "PI Number and Customer Name are required."}
-
-    try:
-        create_tally_ledger(customer_name, parent_group="Sundry Debtors", gstin=str(pi_payload.get("customer_gst") or ""))
-    except Exception as e:
-        logger.warning(f"Customer ledger ensure warning: {e}")
-
-    raw_date = str(pi_payload.get("pi_date") or "").strip()
-    try:
-        tally_date = datetime.strptime(raw_date[:10], "%Y-%m-%d").strftime("%Y%m%d") if raw_date else datetime.now().strftime("%Y%m%d")
-    except Exception:
-        tally_date = datetime.now().strftime("%Y%m%d")
-
-    sales_ledger = lmap["sales_ledger"]
-    cgst_amt = round(float(pi_payload.get("cgst_amount") or 0), 2)
-    sgst_amt = round(float(pi_payload.get("sgst_amount") or 0), 2)
-    igst_amt = round(float(pi_payload.get("igst_amount") or 0), 2)
-    if cgst_amt == 0 and sgst_amt == 0 and igst_amt == 0 and float(pi_payload.get("gst_amount") or 0) > 0:
-        if str(pi_payload.get("gst_type") or "").upper() == "IGST":
-            igst_amt = round(float(pi_payload.get("gst_amount") or 0), 2)
-        else:
-            cgst_amt = round(float(pi_payload.get("gst_amount") or 0) / 2.0, 2)
-            sgst_amt = round(float(pi_payload.get("gst_amount") or 0) - cgst_amt, 2)
-
-    charge_ledgers = [
-        (lmap["packing_ledger"], round(float(pi_payload.get("packing_charges") or 0), 2)),
-        (lmap["freight_ledger"], round(float(pi_payload.get("freight_charges") or 0), 2)),
-        ("Installation Charges", round(float(pi_payload.get("installation_charges") or 0), 2)),
-        (str(pi_payload.get("other_charges_label") or "").strip() or lmap["other_ledger"], round(float(pi_payload.get("other_charges") or 0), 2)),
-        (lmap["cgst_ledger"], cgst_amt),
-        (lmap["sgst_ledger"], sgst_amt),
-        (lmap["igst_ledger"], igst_amt),
-    ]
-    ro_amt = round(float(pi_payload.get("round_off") or 0), 2)
-
-    # Pre-check that all referenced ledgers exist in Tally so Tally doesn't drop them into Import Exceptions
-    try:
-        tally_ledgers_set = {str(l.get("name") or "").strip().lower() for l in fetch_tally_ledgers(limit=5000)}
-        if tally_ledgers_set:
-            required_ledgers = [sales_ledger] + [ln for ln, amt in charge_ledgers if amt > 0]
-            if ro_amt != 0:
-                required_ledgers.append(lmap["round_off_ledger"])
-            missing = [ln for ln in required_ledgers if ln and ln.strip().lower() not in tally_ledgers_set]
-            if missing:
-                return {
-                    "success": False,
-                    "message": f"Missing Ledger(s) in Tally: {', '.join(missing)}. Open TALLY URL -> Tally Ledger Mapping and select your exact Tally ledger names.",
-                }
-    except Exception:
-        pass
-
-    stock_map = {}
-    try:
-        stock_map = {str(s.get("name") or "").strip().lower(): s for s in fetch_tally_stock_items(limit=25000)}
-    except Exception:
-        pass
-
-    inventory_xml = []
-    items_total = 0.0
-    for it in pi_payload.get("items") or []:
-        it_name = str(it.get("product_name") or it.get("item_name") or "Product").strip()
-        qty = float(it.get("quantity") or 1.0)
-        existing_item = stock_map.get(it_name.lower())
-        unit = ((existing_item.get("unit") or "").strip() if existing_item else "") or str(it.get("unit") or "").strip() or "NOS"
-        rate = float(it.get("rate") or 0.0)
-        amt = round(float(it.get("amount") or (qty * rate)), 2)
-        items_total = round(items_total + amt, 2)
-        if not existing_item:
-            try:
-                create_tally_stock_item(it_name, unit=unit, parent_group="Primary")
-            except Exception:
-                pass
-        inventory_xml.append(
-            f"""<ALLINVENTORYENTRIES.LIST>
-          <STOCKITEMNAME>{xml_escape(it_name)}</STOCKITEMNAME>
-          <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
-          <RATE>{rate:g} / {xml_escape(unit)}</RATE>
-          <AMOUNT>{amt:g}</AMOUNT>
-          <ACTUALQTY> {qty:g} {xml_escape(unit)}</ACTUALQTY>
-          <BILLEDQTY> {qty:g} {xml_escape(unit)}</BILLEDQTY>
-          <BATCHALLOCATIONS.LIST>
-            <GODOWNNAME>Main Location</GODOWNNAME>
-            <BATCHNAME>Primary Batch</BATCHNAME>
-            <AMOUNT>{amt:g}</AMOUNT>
-            <ACTUALQTY> {qty:g} {xml_escape(unit)}</ACTUALQTY>
-            <BILLEDQTY> {qty:g} {xml_escape(unit)}</BILLEDQTY>
-          </BATCHALLOCATIONS.LIST>
-          <ACCOUNTINGALLOCATIONS.LIST>
-            <LEDGERNAME>{xml_escape(sales_ledger)}</LEDGERNAME>
-            <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
-            <AMOUNT>{amt:g}</AMOUNT>
-          </ACCOUNTINGALLOCATIONS.LIST>
-        </ALLINVENTORYENTRIES.LIST>"""
-        )
-
-    extra_xml = []
-    extra_total = 0.0
-    for lname, lamt in charge_ledgers:
-        if lamt > 0:
-            extra_total = round(extra_total + lamt, 2)
-            extra_xml.append(
-                f"""<LEDGERENTRIES.LIST>
-            <LEDGERNAME>{xml_escape(lname)}</LEDGERNAME>
-            <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
-            <AMOUNT>{lamt:g}</AMOUNT>
-          </LEDGERENTRIES.LIST>"""
-            )
-    if ro_amt != 0:
-        is_pos = "No" if ro_amt > 0 else "Yes"
-        amt_str = f"{ro_amt:g}" if ro_amt > 0 else f"-{abs(ro_amt):g}"
-        extra_xml.append(
-            f"""<LEDGERENTRIES.LIST>
-            <LEDGERNAME>{xml_escape(lmap["round_off_ledger"])}</LEDGERNAME>
-            <ISDEEMEDPOSITIVE>{is_pos}</ISDEEMEDPOSITIVE>
-            <AMOUNT>{amt_str}</AMOUNT>
-          </LEDGERENTRIES.LIST>"""
-        )
-
-    grand_total = round(items_total + extra_total + ro_amt, 2)
-    remote_id = f"TALLY-PI-{pi_number}-{uuid.uuid4().hex[:8]}"
-    vch_type = str(pi_payload.get("voucher_type") or "Sales").strip() or "Sales"
-
-    envelope = f"""<ENVELOPE>
-  <HEADER>
-    <VERSION>1</VERSION>
-    <TALLYREQUEST>Import</TALLYREQUEST>
-    <TYPE>Data</TYPE>
-    <ID>Vouchers</ID>
-  </HEADER>
-  <BODY>
-    <DESC>
-      <STATICVARIABLES>
-        <SVCURRENTCOMPANY>{xml_escape(company_name)}</SVCURRENTCOMPANY>
-      </STATICVARIABLES>
-    </DESC>
-    <DATA>
-      <TALLYMESSAGE xmlns:UDF="TallyUDF">
-        <VOUCHER REMOTEID="{remote_id}" VCHTYPE="{xml_escape(vch_type)}" ACTION="Create" OBJVIEW="Invoice Voucher View">
-          <DATE>{tally_date}</DATE>
-          <VOUCHERTYPENAME>{xml_escape(vch_type)}</VOUCHERTYPENAME>
-          <PERSISTEDVIEW>Invoice Voucher View</PERSISTEDVIEW>
-          <ISINVOICE>Yes</ISINVOICE>
-          <VOUCHERNUMBER>{xml_escape(pi_number)}</VOUCHERNUMBER>
-          <REFERENCE>{xml_escape(pi_number)}</REFERENCE>
-          <PARTYLEDGERNAME>{xml_escape(customer_name)}</PARTYLEDGERNAME>
-          <PARTYNAME>{xml_escape(customer_name)}</PARTYNAME>
-          <BASICBASEPARTYNAME>{xml_escape(customer_name)}</BASICBASEPARTYNAME>
-          <NARRATION>Proforma/Sales {xml_escape(pi_number)} for {xml_escape(customer_name)}</NARRATION>
-          <LEDGERENTRIES.LIST>
-            <LEDGERNAME>{xml_escape(customer_name)}</LEDGERNAME>
-            <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
-            <ISPARTYLEDGER>Yes</ISPARTYLEDGER>
-            <AMOUNT>-{grand_total:g}</AMOUNT>
-          </LEDGERENTRIES.LIST>
-          {"".join(extra_xml)}
-          {"".join(inventory_xml)}
-        </VOUCHER>
-      </TALLYMESSAGE>
-    </DATA>
-  </BODY>
-</ENVELOPE>"""
-    try:
-        res = send_tally_request(envelope, timeout=20)
-        if _is_tally_import_success(res):
-            return {"success": True, "message": f"{vch_type} #{pi_number} pushed to Tally.", "tally_voucher_number": pi_number}
-        err_m = re.search(r"<LINEERROR>(.*?)</LINEERROR>", res, re.DOTALL)
-        if err_m:
-            err_msg = html.unescape(err_m.group(1).strip())
-        else:
-            logger.warning(f"Tally {vch_type} push unexpected response: {res[:1200]}")
-            compact_xml = re.sub(r"\s+", " ", (res or "")).strip()[:450]
-            err_msg = f"Tally did not confirm {vch_type} creation. ({compact_xml or 'empty response'})"
-        if "does not exist" in err_msg.lower():
-            err_msg += " — Open TALLY URL -> Tally Ledger Mapping and select your exact ledger name from Tally."
         return {"success": False, "message": f"Tally Prime: {err_msg}"}
     except Exception as e:
         return {"success": False, "message": f"Tally connection error: {e}"}
@@ -1673,10 +1303,12 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
         )
 
     grand_total = round(items_total + extra_total + ro_amt, 2)
-    remote_id = f"TALLY-PI-{pi_number}-{uuid.uuid4().hex[:8]}"
+    remote_id = str(pi_payload.get("remote_id") or "").strip() or f"TALLY-PI-{pi_number}-{uuid.uuid4().hex[:8]}"
+    vch_action = "Alter" if str(pi_payload.get("action") or "").strip().lower() == "alter" else "Create"
     vch_type = str(pi_payload.get("voucher_type") or "Sales").strip() or "Sales"
 
-    envelope = f"""<ENVELOPE>
+    def _build_envelope(act: str) -> str:
+        return f"""<ENVELOPE>
   <HEADER>
     <VERSION>1</VERSION>
     <TALLYREQUEST>Import</TALLYREQUEST>
@@ -1691,7 +1323,7 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
     </DESC>
     <DATA>
       <TALLYMESSAGE xmlns:UDF="TallyUDF">
-        <VOUCHER REMOTEID="{remote_id}" VCHTYPE="{xml_escape(vch_type)}" ACTION="Create" OBJVIEW="Invoice Voucher View">
+        <VOUCHER REMOTEID="{xml_escape(remote_id)}" VCHTYPE="{xml_escape(vch_type)}" ACTION="{act}" OBJVIEW="Invoice Voucher View">
           <DATE>{tally_date}</DATE>
           <VOUCHERTYPENAME>{xml_escape(vch_type)}</VOUCHERTYPENAME>
           <PERSISTEDVIEW>Invoice Voucher View</PERSISTEDVIEW>
@@ -1715,8 +1347,11 @@ def push_sales_voucher_to_tally(pi_payload: dict) -> dict:
     </DATA>
   </BODY>
 </ENVELOPE>"""
+
     try:
-        res = send_tally_request(envelope, timeout=20)
+        res = send_tally_request(_build_envelope(vch_action), timeout=20)
+        if not _is_tally_import_success(res) and vch_action == "Alter":
+            res = send_tally_request(_build_envelope("Create"), timeout=20)
         if _is_tally_import_success(res):
             return {"success": True, "message": f"{vch_type} #{pi_number} pushed to Tally.", "tally_voucher_number": pi_number}
         err_m = re.search(r"<LINEERROR>(.*?)</LINEERROR>", res, re.DOTALL)
@@ -2940,4 +2575,134 @@ def fetch_all_items_statement_bulk(
         "summaries": summaries,
         "entries": all_rows,
         "grouped_items": grouped_items,
+    }
+
+
+def _current_indian_fy_start_year() -> int:
+    now = datetime.now()
+    return now.year if now.month >= 4 else now.year - 1
+
+
+def get_available_fys(start_year: int = 2018) -> List[dict]:
+    cur_start = _current_indian_fy_start_year()
+    fys = []
+    for yr in range(cur_start, start_year - 1, -1):
+        fys.append({
+            "label": f"FY {yr}-{str(yr + 1)[-2:]}",
+            "from_date": f"{yr}-04-01",
+            "to_date": f"{yr + 1}-03-31",
+        })
+    return fys
+
+
+def fetch_tally_balance_sheet(from_date: str = "", to_date: str = "") -> dict:
+    _, company_name, _, _ = get_runtime_tally_config()
+    cur_fy_start = _current_indian_fy_start_year()
+    f_date = (from_date or f"{cur_fy_start}-04-01").strip()
+    t_date = (to_date or f"{cur_fy_start + 1}-03-31").strip()
+
+    def _to_tally(d: str) -> str:
+        try:
+            return datetime.strptime(d[:10], "%Y-%m-%d").strftime("%Y%m%d")
+        except Exception:
+            return ""
+
+    f_tally = _to_tally(f_date)
+    t_tally = _to_tally(t_date)
+    sv_dates = ""
+    if f_tally:
+        sv_dates += f"<SVFROMDATE>{f_tally}</SVFROMDATE>"
+    if t_tally:
+        sv_dates += f"<SVTODATE>{t_tally}</SVTODATE>"
+
+    xml_req = f"""<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Data</TYPE>
+    <ID>Balance Sheet</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      <STATICVARIABLES>
+        <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+        <SVCURRENTCOMPANY>{xml_escape(company_name)}</SVEXPORTFORMAT>
+        {sv_dates}
+        <EXPLODEFLAG>Yes</EXPLODEFLAG>
+      </STATICVARIABLES>
+    </DESC>
+  </BODY>
+</ENVELOPE>"""
+
+    raw = send_tally_request(xml_req, timeout=25)
+    # Tally Balance Sheet XML alternates <BSNAME> and <BSAMT> blocks
+    tokens = re.findall(r"<(BSNAME|BSAMT)>(.*?)</\1>", raw, re.DOTALL)
+
+    LIABILITY_HINTS = {
+        "capital account", "reserves & surplus", "loans (liability)", "bank od a/c",
+        "secured loans", "unsecured loans", "current liabilities", "duties & taxes",
+        "provisions", "sundry creditors", "suspense a/c", "branch / divisions",
+    }
+    ASSET_HINTS = {
+        "fixed assets", "investments", "current assets", "closing stock",
+        "deposits (asset)", "loans & advances (asset)", "sundry debtors",
+        "cash-in-hand", "bank accounts", "misc. expenses (asset)",
+    }
+
+    liabilities = []
+    assets = []
+    pending_name = ""
+    last_side = "liability"
+
+    for tag, body in tokens:
+        if tag == "BSNAME":
+            m = re.search(r"<DSPDISPNAME>(.*?)</DSPDISPNAME>", body, re.DOTALL)
+            pending_name = clean_xml_text(m.group(1)) if m else clean_xml_text(body)
+        elif tag == "BSAMT" and pending_name:
+            sub_m = re.search(r"<BSSUBAMT>(.*?)</BSSUBAMT>", body, re.DOTALL)
+            main_m = re.search(r"<BSMAINAMT>(.*?)</BSMAINAMT>", body, re.DOTALL)
+            sub_val = _safe_float(sub_m.group(1)) if sub_m else 0.0
+            main_val = _safe_float(main_m.group(1)) if main_m else 0.0
+            # Check sign of raw amount (Tally: negative = Debit/Asset or Liability depending on side)
+            raw_main = clean_xml_text(main_m.group(1)) if main_m else ""
+            raw_sub = clean_xml_text(sub_m.group(1)) if sub_m else ""
+            amount = main_val if main_val > 0 else sub_val
+            is_sub = main_val == 0 and sub_val > 0
+
+            low = pending_name.strip().lower()
+            if low in LIABILITY_HINTS:
+                side = "liability"
+            elif low in ASSET_HINTS:
+                side = "asset"
+            elif "profit & loss" in low:
+                # Net profit (credit/positive) on liability side; net loss (negative) on asset side
+                side = "asset" if ("-" in raw_main or "-" in raw_sub) else "liability"
+            elif "difference in opening" in low:
+                side = "asset" if ("-" in raw_main or "-" in raw_sub) else "liability"
+            else:
+                side = last_side
+
+            if not is_sub:
+                last_side = side
+
+            if amount > 0 or not is_sub:
+                row = {"name": pending_name, "amount": round(amount, 2), "is_sub": is_sub}
+                if side == "liability":
+                    liabilities.append(row)
+                else:
+                    assets.append(row)
+            pending_name = ""
+
+    liab_total = round(sum(r["amount"] for r in liabilities if not r["is_sub"]), 2)
+    asset_total = round(sum(r["amount"] for r in assets if not r["is_sub"]), 2)
+
+    return {
+        "company": company_name,
+        "from_date": f_date,
+        "to_date": t_date,
+        "liabilities": liabilities,
+        "assets": assets,
+        "liabilities_total": liab_total,
+        "assets_total": asset_total,
+        "available_fys": get_available_fys(),
     }

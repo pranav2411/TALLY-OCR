@@ -1,0 +1,234 @@
+"use client";
+import { useEffect, useState } from "react";
+import { FileSpreadsheet, Printer, RefreshCw, Scale } from "lucide-react";
+import { apiFetch, API_BASE, formatDateDMY, formatINR } from "@/lib/api";
+import DateInput from "@/components/DateInput";
+
+function buildDynamicFys(startYear = 2018) {
+  const now = new Date();
+  const curStart = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+  const list = [];
+  for (let yr = curStart; yr >= startYear; yr -= 1) {
+    list.push({
+      label: `FY ${yr}-${String(yr + 1).slice(-2)}`,
+      from_date: `${yr}-04-01`,
+      to_date: `${yr + 1}-03-31`,
+    });
+  }
+  return list;
+}
+
+export default function BalanceSheetTab() {
+  const defaultFys = buildDynamicFys();
+  const [fys, setFys] = useState(defaultFys);
+  const [selectedFy, setSelectedFy] = useState(defaultFys[0].label);
+  const [fromDate, setFromDate] = useState(defaultFys[0].from_date);
+  const [toDate, setToDate] = useState(defaultFys[0].to_date);
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(false);
+
+  async function fetchSheet(f = fromDate, t = toDate) {
+    setLoading(true);
+    try {
+      const res = await apiFetch(
+        `/api/reports/balance-sheet?from_date=${encodeURIComponent(f)}&to_date=${encodeURIComponent(t)}`
+      );
+      setData(res);
+      if (Array.isArray(res?.available_fys) && res.available_fys.length) {
+        setFys(res.available_fys);
+      }
+    } catch (e) {
+      setData({ error: e.message, liabilities: [], assets: [], liabilities_total: 0, assets_total: 0 });
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    fetchSheet();
+  }, []);
+
+  function handleFyChange(label) {
+    setSelectedFy(label);
+    const match = fys.find((x) => x.label === label);
+    if (match) {
+      setFromDate(match.from_date);
+      setToDate(match.to_date);
+      fetchSheet(match.from_date, match.to_date);
+    }
+  }
+
+  function handleDownloadExcel() {
+    const base = API_BASE || "";
+    const url = `${base}/api/reports/balance-sheet/excel?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`;
+    window.open(url, "_blank");
+  }
+
+  const liabilities = data?.liabilities || [];
+  const assets = data?.assets || [];
+
+  return (
+    <div className="space-y-6">
+      <div className="border border-border bg-surface p-5 no-print">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
+          <div>
+            <span className="font-mono text-[10px] uppercase tracking-wider text-accent">Live Tally Financial Statement</span>
+            <h3 className="text-base font-semibold tracking-tight text-foreground">
+              Balance Sheet {data?.company ? `— ${data.company}` : ""}
+            </h3>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <div>
+              <label className="block font-mono text-[10px] uppercase text-muted">Financial Year (Auto-Updated)</label>
+              <select
+                value={selectedFy}
+                onChange={(e) => handleFyChange(e.target.value)}
+                className="mt-1 border border-border bg-background px-2.5 py-1.5 font-mono text-xs text-foreground"
+              >
+                {fys.map((fy) => (
+                  <option key={fy.label} value={fy.label}>
+                    {fy.label} ({formatDateDMY(fy.from_date)} to {formatDateDMY(fy.to_date)})
+                  </option>
+                ))}
+                <option value="CUSTOM">Custom Range</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-mono text-[10px] uppercase text-muted">From</label>
+              <DateInput
+                value={fromDate}
+                onChange={(e) => {
+                  setSelectedFy("CUSTOM");
+                  setFromDate(e.target.value);
+                }}
+                className="mt-1 border border-border bg-background px-2.5 py-1.5 font-mono text-xs"
+              />
+            </div>
+            <div>
+              <label className="block font-mono text-[10px] uppercase text-muted">To (As On)</label>
+              <DateInput
+                value={toDate}
+                onChange={(e) => {
+                  setSelectedFy("CUSTOM");
+                  setToDate(e.target.value);
+                }}
+                className="mt-1 border border-border bg-background px-2.5 py-1.5 font-mono text-xs"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => fetchSheet(fromDate, toDate)}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 bg-foreground px-3.5 py-2 font-mono text-xs font-medium text-surface hover:bg-accent disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> FETCH
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadExcel}
+              className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-2 font-mono text-xs text-foreground hover:border-foreground"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" /> EXCEL
+            </button>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-2 font-mono text-xs text-foreground hover:border-foreground"
+            >
+              <Printer className="h-3.5 w-3.5" /> PRINT / PDF
+            </button>
+          </div>
+        </div>
+
+        {data?.error && (
+          <div className="mt-3 border border-accent/40 bg-accent/10 px-3 py-2 font-mono text-xs text-accent">
+            Could not fetch Balance Sheet from Tally: {data.error}
+          </div>
+        )}
+      </div>
+
+      {/* Tally 2-Column Balance Sheet */}
+      <div className="border border-foreground bg-surface p-6">
+        <div className="flex items-center justify-between border-b border-foreground pb-3">
+          <div className="flex items-center gap-2">
+            <Scale className="h-4 w-4 text-accent" />
+            <div>
+              <div className="text-sm font-bold uppercase tracking-wide text-foreground">
+                {data?.company || "Tally Company"} — Balance Sheet
+              </div>
+              <div className="font-mono text-[11px] text-muted">
+                For {formatDateDMY(fromDate)} to {formatDateDMY(toDate)}
+              </div>
+            </div>
+          </div>
+          <div className="text-right font-mono text-xs">
+            <div className="text-muted">TOTAL BALANCE</div>
+            <div className="font-semibold text-foreground">{formatINR(Math.max(data?.liabilities_total || 0, data?.assets_total || 0))}</div>
+          </div>
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-0 border border-border md:grid-cols-2">
+          {/* Liabilities Column */}
+          <div className="border-b border-border md:border-b-0 md:border-r">
+            <div className="flex justify-between border-b border-border bg-background px-4 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-foreground">
+              <span>Liabilities</span>
+              <span>Amount (₹)</span>
+            </div>
+            <div className="divide-y divide-border/60">
+              {liabilities.map((row, idx) => (
+                <div
+                  key={`${row.name}-${idx}`}
+                  className={`flex justify-between px-4 py-2 text-xs ${
+                    row.is_sub ? "pl-8 text-muted" : "font-semibold text-foreground bg-background/40"
+                  }`}
+                >
+                  <span>{row.name}</span>
+                  <span className="font-mono">{formatINR(row.amount)}</span>
+                </div>
+              ))}
+              {!liabilities.length && (
+                <div className="px-4 py-6 text-center font-mono text-xs text-muted">
+                  No liabilities fetched yet. Ensure Tally is online and click FETCH.
+                </div>
+              )}
+            </div>
+            <div className="flex justify-between border-t border-foreground bg-background px-4 py-2.5 font-mono text-xs font-bold text-foreground">
+              <span>TOTAL LIABILITIES</span>
+              <span>{formatINR(data?.liabilities_total || 0)}</span>
+            </div>
+          </div>
+
+          {/* Assets Column */}
+          <div>
+            <div className="flex justify-between border-b border-border bg-background px-4 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-foreground">
+              <span>Assets</span>
+              <span>Amount (₹)</span>
+            </div>
+            <div className="divide-y divide-border/60">
+              {assets.map((row, idx) => (
+                <div
+                  key={`${row.name}-${idx}`}
+                  className={`flex justify-between px-4 py-2 text-xs ${
+                    row.is_sub ? "pl-8 text-muted" : "font-semibold text-foreground bg-background/40"
+                  }`}
+                >
+                  <span>{row.name}</span>
+                  <span className="font-mono">{formatINR(row.amount)}</span>
+                </div>
+              ))}
+              {!assets.length && (
+                <div className="px-4 py-6 text-center font-mono text-xs text-muted">
+                  No assets fetched yet. Ensure Tally is online and click FETCH.
+                </div>
+              )}
+            </div>
+            <div className="flex justify-between border-t border-foreground bg-background px-4 py-2.5 font-mono text-xs font-bold text-foreground">
+              <span>TOTAL ASSETS</span>
+              <span>{formatINR(data?.assets_total || 0)}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

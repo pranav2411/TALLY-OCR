@@ -74,6 +74,7 @@ DEFAULT_ENABLED_TABS = {
     "vendors": True,
     "payments": True,
     "reports": True,
+    "balance_sheet": True,
 }
 
 
