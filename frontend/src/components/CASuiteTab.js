@@ -67,10 +67,13 @@ export default function CASuiteTab() {
 
   function downloadAuditPack() {
     const base = API_BASE || "";
-    window.open(
-      `${base}/api/ca/audit-pack?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`,
-      "_blank"
-    );
+    const url = `${base}/api/ca/audit-pack?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`;
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `CA_Audit_Pack_${fromDate}_to_${toDate}.xlsx`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
   }
 
   function downloadGstJson() {
@@ -180,6 +183,11 @@ export default function CASuiteTab() {
 
       {subTab === "pnl_tb" && (
         <div className="space-y-6">
+          {(pnl?.error || tb?.error) && (
+            <div className="border border-accent/40 bg-accent/10 px-3 py-2 font-mono text-xs text-accent">
+              Tally fetch notice: {pnl?.error || tb?.error}
+            </div>
+          )}
           {/* Profit & Loss */}
           <div className="border border-border bg-surface p-5">
             <h4 className="border-b border-border pb-2 font-mono text-xs font-semibold uppercase tracking-wider text-foreground">

@@ -943,25 +943,33 @@ def push_purchase_voucher_to_tally(
     except Exception as e:
         logger.warning(f"Master ledger ensure warning: {e}")
 
+    stock_map = {}
+    try:
+        stock_map = {str(s.get("name") or "").strip().lower(): s for s in fetch_tally_stock_items(limit=25000)}
+    except Exception:
+        pass
+
     effective_items = items or [
-        {"item_name": "Raw Material / Store Item", "quantity": 1, "unit": "pcs", "rate": float(amount or 0), "total": float(amount or 0)}
+        {"item_name": "Raw Material / Store Item", "quantity": 1, "unit": "NOS", "rate": float(amount or 0), "total": float(amount or 0)}
     ]
     inventory_xml = []
     computed_total = 0.0
     for it in effective_items:
         it_name = str(it.get("item_name") or it.get("name") or "Store Item").strip()
         qty = float(it.get("quantity") or 1.0)
-        unit = normalize_tally_unit(it.get("unit") or "pcs")
+        existing_item = stock_map.get(it_name.lower())
+        unit = ((existing_item.get("unit") or "").strip() if existing_item else "") or str(it.get("unit") or "").strip() or "NOS"
         rate = float(it.get("rate") or 0.0)
-        line_total = float(it.get("total") or it.get("amount") or (qty * rate))
+        line_total = round(float(it.get("total") or it.get("amount") or (qty * rate)), 2)
         if line_total <= 0 and rate > 0:
-            line_total = qty * rate
-        computed_total += line_total
+            line_total = round(qty * rate, 2)
+        computed_total = round(computed_total + line_total, 2)
 
-        try:
-            create_tally_stock_item(it_name, unit=unit, parent_group=sg_clean)
-        except Exception as e:
-            logger.warning(f"Stock item ensure warning ({it_name}): {e}")
+        if not existing_item:
+            try:
+                create_tally_stock_item(it_name, unit=unit, parent_group=sg_clean)
+            except Exception as e:
+                logger.warning(f"Stock item ensure warning ({it_name}): {e}")
 
         po_ref_xml = f"<BASICPURCHASEORDERNO>{xml_escape(po_no)}</BASICPURCHASEORDERNO>" if po_no else ""
         inventory_xml.append(
@@ -2813,7 +2821,7 @@ def _fetch_tally_group_balances(from_date: str, to_date: str) -> List[dict]:
         <TDLMESSAGE>
           <COLLECTION NAME="GroupBalances" ISINITIALIZE="Yes">
             <TYPE>Group</TYPE>
-            <FETCH>Name, Parent, IsRevenue, ClosingBalance</FETCH>
+            <FETCH>Name, Parent, PrimaryGroup, IsRevenue, ClosingBalance</FETCH>
           </COLLECTION>
         </TDLMESSAGE>
       </TDL>
@@ -2821,6 +2829,10 @@ def _fetch_tally_group_balances(from_date: str, to_date: str) -> List[dict]:
   </BODY>
 </ENVELOPE>"""
     raw = send_tally_request(xml_req, timeout=20)
+    REV_GROUPS = {
+        "sales accounts", "purchase accounts", "direct expenses",
+        "indirect expenses", "direct incomes", "indirect incomes",
+    }
     out = []
     for m in re.finditer(r'<GROUP\b[^>]*NAME="([^"]+)"[^>]*>(.*?)</GROUP>', raw, re.DOTALL):
         name = clean_xml_text(m.group(1)).strip()
@@ -2828,16 +2840,21 @@ def _fetch_tally_group_balances(from_date: str, to_date: str) -> List[dict]:
         if not name:
             continue
         p_m = re.search(r"<PARENT\b[^>]*>(.*?)</PARENT>", body, re.DOTALL)
+        pg_m = re.search(r"<PRIMARYGROUP\b[^>]*>(.*?)</PRIMARYGROUP>", body, re.DOTALL)
         rev_m = re.search(r"<ISREVENUE\b[^>]*>(.*?)</ISREVENUE>", body, re.DOTALL)
         cb_m = re.search(r"<CLOSINGBALANCE\b[^>]*>(.*?)</CLOSINGBALANCE>", body, re.DOTALL)
-        parent = clean_xml_text(p_m.group(1)).strip() if p_m else ""
-        is_rev = (clean_xml_text(rev_m.group(1)).strip().lower() == "yes") if rev_m else False
+        parent = (clean_xml_text(p_m.group(1)).replace("&#4;", "").strip()) if p_m else ""
+        prim_grp = (clean_xml_text(pg_m.group(1)).replace("&#4;", "").strip()) if pg_m else ""
+        is_rev_tag = (clean_xml_text(rev_m.group(1)).strip().lower() == "yes") if rev_m else False
+        is_rev = is_rev_tag or (name.lower() in REV_GROUPS) or (parent.lower() in REV_GROUPS) or (prim_grp.lower() in REV_GROUPS)
         raw_cb = clean_xml_text(cb_m.group(1)).replace(",", "") if cb_m else "0"
         num_m = re.search(r"([-+]?\d*\.?\d+)", raw_cb)
         signed = float(num_m.group(1)) if num_m else 0.0
         out.append({
             "name": name,
-            "parent": parent.replace("&#4;", "").strip(),
+            "parent": parent,
+            "primary_group": prim_grp,
+            "is_top_level": (not parent or parent.lower() == "primary"),
             "is_revenue": is_rev,
             "signed_balance": round(signed, 2),
             "amount": round(abs(signed), 2),
@@ -2914,6 +2931,7 @@ def fetch_tally_pnl(from_date: str = "", to_date: str = "") -> dict:
             pending_name = ""
 
     if not expenses and not incomes:
+        logger.warning(f"P&L XML returned 0 parsed rows (raw={raw[:400]}), using Group Collection fallback")
         for g in _fetch_tally_group_balances(f_date, t_date):
             if not g["is_revenue"] or g["amount"] == 0:
                 continue
@@ -2991,9 +3009,10 @@ def fetch_tally_trial_balance(from_date: str = "", to_date: str = "") -> dict:
                 continue
             dr = g["amount"] if g["signed_balance"] < 0 else 0.0
             cr = g["amount"] if g["signed_balance"] > 0 else 0.0
-            total_dr = round(total_dr + dr, 2)
-            total_cr = round(total_cr + cr, 2)
-            rows.append({"name": g["name"], "debit": dr, "credit": cr})
+            if g["is_top_level"]:
+                total_dr = round(total_dr + dr, 2)
+                total_cr = round(total_cr + cr, 2)
+            rows.append({"name": g["name"], "debit": dr, "credit": cr, "is_sub": not g["is_top_level"]})
 
     return {
         "company": company_name,

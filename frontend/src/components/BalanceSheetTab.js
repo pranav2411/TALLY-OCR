@@ -61,7 +61,12 @@ export default function BalanceSheetTab() {
   function handleDownloadExcel() {
     const base = API_BASE || "";
     const url = `${base}/api/reports/balance-sheet/excel?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`;
-    window.open(url, "_blank");
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `Balance_Sheet_${fromDate}_to_${toDate}.xlsx`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
   }
 
   const liabilities = data?.liabilities || [];
