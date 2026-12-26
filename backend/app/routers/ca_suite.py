@@ -455,9 +455,9 @@ def download_ca_audit_pack(from_date: Optional[str] = None, to_date: Optional[st
         c.font = bold
         c.fill = hdr_fill
     for r in out_data.get("receivables") or []:
-        ws_dc.append(["Receivable (Debtor)", r["name"], r["due"]])
+        ws_dc.append(["Receivable (Debtor)", r.get("party_name") or r.get("name") or "", r.get("amount") or r.get("due") or 0])
     for r in out_data.get("payables") or []:
-        ws_dc.append(["Payable (Creditor)", r["name"], r["due"]])
+        ws_dc.append(["Payable (Creditor)", r.get("party_name") or r.get("name") or "", r.get("amount") or r.get("due") or 0])
 
     # 5. Stock Valuation
     ws_st = wb.create_sheet("Stock Valuation")
