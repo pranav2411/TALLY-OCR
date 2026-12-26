@@ -8,6 +8,7 @@ import {
   ClipboardList,
   FileCheck2,
   FileText,
+  Landmark,
   LayoutDashboard,
   Receipt,
   RefreshCw,
@@ -33,6 +34,7 @@ import VendorsTab from "@/components/VendorsTab";
 import PaymentsTab from "@/components/PaymentsTab";
 import ReportsTab from "@/components/ReportsTab";
 import BalanceSheetTab from "@/components/BalanceSheetTab";
+import CASuiteTab from "@/components/CASuiteTab";
 import LicenseGate from "@/components/LicenseGate";
 
 const NAV_ITEMS = [
@@ -49,6 +51,7 @@ const NAV_ITEMS = [
   { id: "payments", label: "Payments & Dues", icon: Wallet },
   { id: "reports", label: "Reports", icon: BarChart3 },
   { id: "balance_sheet", label: "Balance Sheet", icon: Scale },
+  { id: "ca_suite", label: "CA & Audit Suite", icon: Landmark },
 ];
 
 export default function HomePage() {
@@ -73,6 +76,8 @@ export default function HomePage() {
   const [overviewReady, setOverviewReady] = useState(false);
   const [reorderItem, setReorderItem] = useState(null);
   const [enabledTabs, setEnabledTabs] = useState({});
+  const [companies, setCompanies] = useState([]);
+  const [switchingCompany, setSwitchingCompany] = useState(false);
   const [autoSyncEnabled, setAutoSyncEnabled] = useState(false);
   const [autoSyncIntervalMin, setAutoSyncIntervalMin] = useState(15);
   const [lastAutoSyncAt, setLastAutoSyncAt] = useState("");
@@ -92,6 +97,9 @@ export default function HomePage() {
         apiFetch("/api/invoices").catch(() => ({ invoices: [] })),
       ]);
       setTallyStatus(st);
+      apiFetch("/api/ca/companies")
+        .then((cRes) => setCompanies(cRes?.companies || []))
+        .catch(() => {});
       if (cfgRes?.enabled_tabs) {
         setEnabledTabs(cfgRes.enabled_tabs);
         if (activeTab !== "dashboard" && cfgRes.enabled_tabs[activeTab] === false) {
@@ -181,6 +189,32 @@ export default function HomePage() {
               >
                 {tallyStatus.connected ? `ONLINE · ${tallyStatus.company}` : "TALLY OFFLINE"}
               </span>
+              {tallyStatus.connected && companies.length > 1 && (
+                <select
+                  value={tallyStatus.company || ""}
+                  disabled={switchingCompany}
+                  onChange={async (e) => {
+                    const nextCo = e.target.value;
+                    if (!nextCo) return;
+                    setSwitchingCompany(true);
+                    try {
+                      await apiFetch("/api/ca/switch-company", {
+                        method: "POST",
+                        body: JSON.stringify({ company_name: nextCo }),
+                      });
+                      await refreshAll();
+                    } finally {
+                      setSwitchingCompany(false);
+                    }
+                  }}
+                  title="Switch active Tally Company"
+                  className="border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-foreground"
+                >
+                  {companies.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              )}
               {autoSyncEnabled && (
                 <span className="hidden sm:inline-block border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-muted" title={`Auto-sync every ${autoSyncIntervalMin} min`}>
                   AUTO-SYNC {autoSyncIntervalMin}M{lastAutoSyncAt ? ` · ${lastAutoSyncAt}` : ""}
@@ -455,6 +489,11 @@ export default function HomePage() {
         {(overviewReady || activeTab === "balance_sheet") && enabledTabs.balance_sheet !== false && (
           <div className={activeTab === "balance_sheet" ? "" : "hidden"}>
             <BalanceSheetTab />
+          </div>
+        )}
+        {(overviewReady || activeTab === "ca_suite") && enabledTabs.ca_suite !== false && (
+          <div className={activeTab === "ca_suite" ? "" : "hidden"}>
+            <CASuiteTab />
           </div>
         )}
       </main>

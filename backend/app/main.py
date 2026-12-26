@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from app.config import settings
 from app.database import Base, engine
-from app.routers import boms, customers, invoices, license as license_router, payments, proforma, purchase_orders, reports, sales_invoices, sales_orders, stock, tally, vendors
+from app.routers import boms, ca_suite, customers, invoices, license as license_router, payments, proforma, purchase_orders, reports, sales_invoices, sales_orders, stock, tally, vendors
 from app.services.license_service import get_active_license_status
 
 Base.metadata.create_all(bind=engine)
@@ -144,6 +144,7 @@ app.include_router(customers.router)
 app.include_router(sales_orders.router)
 app.include_router(sales_invoices.router)
 app.include_router(reports.router)
+app.include_router(ca_suite.router)
 app.include_router(payments.router)
 app.include_router(license_router.router)
 

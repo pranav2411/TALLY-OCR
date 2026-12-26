@@ -2706,3 +2706,200 @@ def fetch_tally_balance_sheet(from_date: str = "", to_date: str = "") -> dict:
         "assets_total": asset_total,
         "available_fys": get_available_fys(),
     }
+
+
+def fetch_tally_companies() -> List[str]:
+    xml_req = """<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Collection</TYPE>
+    <ID>CompanyList</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      <STATICVARIABLES>
+        <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+      </STATICVARIABLES>
+      <TDL>
+        <TDLMESSAGE>
+          <COLLECTION NAME="CompanyList" ISINITIALIZE="Yes">
+            <TYPE>Company</TYPE>
+            <FETCH>Name</FETCH>
+          </COLLECTION>
+        </TDLMESSAGE>
+      </TDL>
+    </DESC>
+  </BODY>
+</ENVELOPE>"""
+    raw = send_tally_request(xml_req, timeout=8)
+    names = []
+    for m in re.findall(r'<COMPANY[^>]*NAME="([^"]+)"', raw):
+        n = clean_xml_text(m).strip()
+        if n and n not in names:
+            names.append(n)
+    if not names:
+        for m in re.findall(r"<NAME[^>]*>([^<]+)</NAME>", raw):
+            n = clean_xml_text(m).strip()
+            if n and n not in names:
+                names.append(n)
+    return names
+
+
+def _tally_date_vars(from_date: str, to_date: str):
+    cur_fy_start = _current_indian_fy_start_year()
+    f_date = (from_date or f"{cur_fy_start}-04-01").strip()
+    t_date = (to_date or f"{cur_fy_start + 1}-03-31").strip()
+
+    def _to_tally(d: str) -> str:
+        try:
+            return datetime.strptime(d[:10], "%Y-%m-%d").strftime("%Y%m%d")
+        except Exception:
+            return ""
+
+    sv = ""
+    ft, tt = _to_tally(f_date), _to_tally(t_date)
+    if ft:
+        sv += f"<SVFROMDATE>{ft}</SVFROMDATE>"
+    if tt:
+        sv += f"<SVTODATE>{tt}</SVTODATE>"
+    return f_date, t_date, sv
+
+
+def fetch_tally_pnl(from_date: str = "", to_date: str = "") -> dict:
+    _, company_name, _, _ = get_runtime_tally_config()
+    f_date, t_date, sv_dates = _tally_date_vars(from_date, to_date)
+    xml_req = f"""<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Data</TYPE>
+    <ID>Profit and Loss</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      <STATICVARIABLES>
+        <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+        <SVCURRENTCOMPANY>{xml_escape(company_name)}</SVCURRENTCOMPANY>
+        {sv_dates}
+        <EXPLODEFLAG>Yes</EXPLODEFLAG>
+      </STATICVARIABLES>
+    </DESC>
+  </BODY>
+</ENVELOPE>"""
+    raw = send_tally_request(xml_req, timeout=25)
+    tokens = re.findall(r"<(PLNAME|PLAMT)>(.*?)</\1>", raw, re.DOTALL)
+    if not tokens:
+        tokens = re.findall(r"<(DSPACCNAME|PLAMT)>(.*?)</\1>", raw, re.DOTALL)
+
+    EXPENSE_HINTS = {
+        "opening stock", "purchase accounts", "direct expenses", "indirect expenses",
+        "gross profit c/o", "nett profit", "net profit",
+    }
+    INCOME_HINTS = {
+        "sales accounts", "direct incomes", "indirect incomes", "closing stock",
+        "gross profit b/f", "nett loss", "net loss",
+    }
+
+    expenses = []
+    incomes = []
+    pending_name = ""
+    last_side = "expense"
+
+    for tag, body in tokens:
+        if tag in {"PLNAME", "DSPACCNAME"}:
+            m = re.search(r"<DSPDISPNAME>(.*?)</DSPDISPNAME>", body, re.DOTALL)
+            pending_name = clean_xml_text(m.group(1)) if m else clean_xml_text(body)
+        elif tag == "PLAMT" and pending_name:
+            sub_m = re.search(r"<PLSUBAMT>(.*?)</PLSUBAMT>", body, re.DOTALL)
+            main_m = re.search(r"<PLMAINAMT>(.*?)</PLMAINAMT>", body, re.DOTALL)
+            sub_val = _safe_float(sub_m.group(1)) if sub_m else 0.0
+            main_val = _safe_float(main_m.group(1)) if main_m else 0.0
+            amount = main_val if main_val > 0 else sub_val
+            is_sub = main_val == 0 and sub_val > 0
+
+            low = pending_name.strip().lower()
+            if low in EXPENSE_HINTS:
+                side = "expense"
+            elif low in INCOME_HINTS:
+                side = "income"
+            else:
+                side = last_side
+            if not is_sub:
+                last_side = side
+
+            if amount > 0 or not is_sub:
+                row = {"name": pending_name, "amount": round(amount, 2), "is_sub": is_sub}
+                if side == "expense":
+                    expenses.append(row)
+                else:
+                    incomes.append(row)
+            pending_name = ""
+
+    exp_total = round(sum(r["amount"] for r in expenses if not r["is_sub"]), 2)
+    inc_total = round(sum(r["amount"] for r in incomes if not r["is_sub"]), 2)
+    return {
+        "company": company_name,
+        "from_date": f_date,
+        "to_date": t_date,
+        "expenses": expenses,
+        "incomes": incomes,
+        "expenses_total": exp_total,
+        "incomes_total": inc_total,
+        "available_fys": get_available_fys(),
+    }
+
+
+def fetch_tally_trial_balance(from_date: str = "", to_date: str = "") -> dict:
+    _, company_name, _, _ = get_runtime_tally_config()
+    f_date, t_date, sv_dates = _tally_date_vars(from_date, to_date)
+    xml_req = f"""<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Data</TYPE>
+    <ID>Trial Balance</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      <STATICVARIABLES>
+        <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+        <SVCURRENTCOMPANY>{xml_escape(company_name)}</SVCURRENTCOMPANY>
+        {sv_dates}
+        <EXPLODEFLAG>Yes</EXPLODEFLAG>
+      </STATICVARIABLES>
+    </DESC>
+  </BODY>
+</ENVELOPE>"""
+    raw = send_tally_request(xml_req, timeout=25)
+    blocks = re.findall(
+        r"<DSPACCNAME>\s*<DSPDISPNAME>(.*?)</DSPDISPNAME>\s*</DSPACCNAME>\s*<DSPACCINFO>(.*?)</DSPACCINFO>",
+        raw,
+        re.DOTALL,
+    )
+    rows = []
+    total_dr = 0.0
+    total_cr = 0.0
+    for name_raw, info_body in blocks:
+        name = clean_xml_text(name_raw)
+        if not name:
+            continue
+        dr_m = re.search(r"<DSPCLDRAMTA?>(.*?)</DSPCLDRAMTA?>", info_body, re.DOTALL)
+        cr_m = re.search(r"<DSPCLCRAMTA?>(.*?)</DSPCLCRAMTA?>", info_body, re.DOTALL)
+        dr = _safe_float(dr_m.group(1)) if dr_m else 0.0
+        cr = _safe_float(cr_m.group(1)) if cr_m else 0.0
+        if dr == 0 and cr == 0:
+            continue
+        total_dr = round(total_dr + dr, 2)
+        total_cr = round(total_cr + cr, 2)
+        rows.append({"name": name, "debit": round(dr, 2), "credit": round(cr, 2)})
+
+    return {
+        "company": company_name,
+        "from_date": f_date,
+        "to_date": t_date,
+        "rows": rows,
+        "total_debit": total_dr,
+        "total_credit": total_cr,
+        "available_fys": get_available_fys(),
+    }

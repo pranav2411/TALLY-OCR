@@ -1,0 +1,417 @@
+"use client";
+import { useEffect, useState } from "react";
+import { Download, FileSpreadsheet, Landmark, RefreshCw, ShieldAlert, Upload } from "lucide-react";
+import { apiFetch, API_BASE, formatDateDMY, formatINR } from "@/lib/api";
+import DateInput from "@/components/DateInput";
+import { useUiDialog } from "@/components/UiDialogProvider";
+
+function buildFys(startYear = 2018) {
+  const now = new Date();
+  const cur = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+  const list = [];
+  for (let yr = cur; yr >= startYear; yr -= 1) {
+    list.push({ label: `FY ${yr}-${String(yr + 1).slice(-2)}`, from_date: `${yr}-04-01`, to_date: `${yr + 1}-03-31` });
+  }
+  return list;
+}
+
+export default function CASuiteTab() {
+  const { showAlert } = useUiDialog();
+  const fys = buildFys();
+  const [subTab, setSubTab] = useState("pnl_tb");
+  const [selectedFy, setSelectedFy] = useState(fys[0].label);
+  const [fromDate, setFromDate] = useState(fys[0].from_date);
+  const [toDate, setToDate] = useState(fys[0].to_date);
+  const [loading, setLoading] = useState(false);
+
+  const [pnl, setPnl] = useState(null);
+  const [tb, setTb] = useState(null);
+  const [gst, setGst] = useState(null);
+  const [tds, setTds] = useState(null);
+  const [brs, setBrs] = useState(null);
+  const [brsUploading, setBrsUploading] = useState(false);
+
+  async function loadSection(tab = subTab, f = fromDate, t = toDate) {
+    setLoading(true);
+    try {
+      const qs = `from_date=${encodeURIComponent(f)}&to_date=${encodeURIComponent(t)}`;
+      if (tab === "pnl_tb") {
+        const [p, b] = await Promise.all([apiFetch(`/api/ca/pnl?${qs}`), apiFetch(`/api/ca/trial-balance?${qs}`)]);
+        setPnl(p);
+        setTb(b);
+      } else if (tab === "gst") {
+        setGst(await apiFetch(`/api/ca/gst-return?${qs}`));
+      } else if (tab === "tds") {
+        setTds(await apiFetch(`/api/ca/tds-summary?${qs}`));
+      }
+    } catch (e) {
+      await showAlert(e.message, "CA Suite Error");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadSection(subTab, fromDate, toDate);
+  }, [subTab]);
+
+  function handleFyChange(label) {
+    setSelectedFy(label);
+    const m = fys.find((x) => x.label === label);
+    if (m) {
+      setFromDate(m.from_date);
+      setToDate(m.to_date);
+      loadSection(subTab, m.from_date, m.to_date);
+    }
+  }
+
+  function downloadAuditPack() {
+    const base = API_BASE || "";
+    window.open(
+      `${base}/api/ca/audit-pack?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`,
+      "_blank"
+    );
+  }
+
+  function downloadGstJson() {
+    if (!gst) return;
+    const blob = new Blob([JSON.stringify(gst, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `GSTR_Summary_${fromDate}_to_${toDate}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleBrsUpload(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBrsUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await apiFetch(
+        `/api/ca/brs/reconcile?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`,
+        { method: "POST", body: fd }
+      );
+      setBrs(res);
+    } catch (err) {
+      await showAlert(err.message, "BRS Upload Error");
+    } finally {
+      setBrsUploading(false);
+      e.target.value = "";
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="border border-border bg-surface p-5 no-print">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
+          <div className="flex items-center gap-2">
+            <Landmark className="h-5 w-5 text-accent" />
+            <div>
+              <span className="font-mono text-[10px] uppercase tracking-wider text-accent">Accountant &amp; CA Workspace</span>
+              <h3 className="text-base font-semibold tracking-tight text-foreground">CA &amp; Audit Suite</h3>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <div>
+              <label className="block font-mono text-[10px] uppercase text-muted">FY</label>
+              <select
+                value={selectedFy}
+                onChange={(e) => handleFyChange(e.target.value)}
+                className="mt-1 border border-border bg-background px-2.5 py-1.5 font-mono text-xs"
+              >
+                {fys.map((fy) => (
+                  <option key={fy.label} value={fy.label}>{fy.label}</option>
+                ))}
+                <option value="CUSTOM">Custom</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-mono text-[10px] uppercase text-muted">From</label>
+              <DateInput value={fromDate} onChange={(e) => { setSelectedFy("CUSTOM"); setFromDate(e.target.value); }} className="mt-1 border border-border bg-background px-2.5 py-1.5 font-mono text-xs" />
+            </div>
+            <div>
+              <label className="block font-mono text-[10px] uppercase text-muted">To</label>
+              <DateInput value={toDate} onChange={(e) => { setSelectedFy("CUSTOM"); setToDate(e.target.value); }} className="mt-1 border border-border bg-background px-2.5 py-1.5 font-mono text-xs" />
+            </div>
+            <button
+              type="button"
+              onClick={() => loadSection(subTab, fromDate, toDate)}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 bg-foreground px-3.5 py-2 font-mono text-xs text-surface hover:bg-accent disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> FETCH
+            </button>
+            <button
+              type="button"
+              onClick={downloadAuditPack}
+              className="inline-flex items-center gap-1.5 border border-emerald-600 bg-emerald-50 px-3.5 py-2 font-mono text-xs font-medium text-emerald-800 hover:bg-emerald-700 hover:text-white"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" /> 1-CLICK CA AUDIT PACK (.XLSX)
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-3 flex flex-wrap gap-2">
+          {[
+            { id: "pnl_tb", label: "P&L & Trial Balance" },
+            { id: "gst", label: "GSTR-1 & GSTR-3B" },
+            { id: "tds", label: "TDS / 194C / 194Q Tracker" },
+            { id: "brs", label: "Bank Reconciliation (BRS)" },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setSubTab(t.id)}
+              className={`border px-3 py-1.5 font-mono text-xs uppercase transition-colors ${
+                subTab === t.id
+                  ? "border-foreground bg-foreground text-surface"
+                  : "border-border bg-background text-muted hover:border-foreground hover:text-foreground"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {subTab === "pnl_tb" && (
+        <div className="space-y-6">
+          {/* Profit & Loss */}
+          <div className="border border-border bg-surface p-5">
+            <h4 className="border-b border-border pb-2 font-mono text-xs font-semibold uppercase tracking-wider text-foreground">
+              Profit &amp; Loss A/c ({formatDateDMY(fromDate)} to {formatDateDMY(toDate)})
+            </h4>
+            <div className="mt-3 grid grid-cols-1 border border-border md:grid-cols-2">
+              <div className="border-b border-border md:border-b-0 md:border-r">
+                <div className="flex justify-between bg-background px-3 py-2 font-mono text-[11px] font-semibold">
+                  <span>Expenses / Debit</span><span>Amount (₹)</span>
+                </div>
+                <div className="divide-y divide-border/60">
+                  {(pnl?.expenses || []).map((r, i) => (
+                    <div key={i} className={`flex justify-between px-3 py-1.5 text-xs ${r.is_sub ? "pl-7 text-muted" : "font-semibold"}`}>
+                      <span>{r.name}</span><span className="font-mono">{formatINR(r.amount)}</span>
+                    </div>
+                  ))}
+                  {!(pnl?.expenses || []).length && <div className="p-4 text-center font-mono text-xs text-muted">No P&amp;L data loaded.</div>}
+                </div>
+                <div className="flex justify-between border-t border-foreground bg-background px-3 py-2 font-mono text-xs font-bold">
+                  <span>TOTAL</span><span>{formatINR(pnl?.expenses_total || 0)}</span>
+                </div>
+              </div>
+              <div>
+                <div className="flex justify-between bg-background px-3 py-2 font-mono text-[11px] font-semibold">
+                  <span>Incomes / Credit</span><span>Amount (₹)</span>
+                </div>
+                <div className="divide-y divide-border/60">
+                  {(pnl?.incomes || []).map((r, i) => (
+                    <div key={i} className={`flex justify-between px-3 py-1.5 text-xs ${r.is_sub ? "pl-7 text-muted" : "font-semibold"}`}>
+                      <span>{r.name}</span><span className="font-mono">{formatINR(r.amount)}</span>
+                    </div>
+                  ))}
+                  {!(pnl?.incomes || []).length && <div className="p-4 text-center font-mono text-xs text-muted">No P&amp;L data loaded.</div>}
+                </div>
+                <div className="flex justify-between border-t border-foreground bg-background px-3 py-2 font-mono text-xs font-bold">
+                  <span>TOTAL</span><span>{formatINR(pnl?.incomes_total || 0)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Trial Balance */}
+          <div className="border border-border bg-surface p-5">
+            <h4 className="border-b border-border pb-2 font-mono text-xs font-semibold uppercase tracking-wider text-foreground">
+              Trial Balance ({tb?.rows?.length || 0} Groups)
+            </h4>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-border bg-background font-mono text-[10px] uppercase text-muted">
+                  <tr>
+                    <th className="px-3 py-2">Particulars</th>
+                    <th className="px-3 py-2 text-right">Closing Debit (₹)</th>
+                    <th className="px-3 py-2 text-right">Closing Credit (₹)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {(tb?.rows || []).map((r, i) => (
+                    <tr key={i}>
+                      <td className="px-3 py-1.5 font-medium">{r.name}</td>
+                      <td className="px-3 py-1.5 text-right font-mono">{r.debit ? formatINR(r.debit) : "-"}</td>
+                      <td className="px-3 py-1.5 text-right font-mono">{r.credit ? formatINR(r.credit) : "-"}</td>
+                    </tr>
+                  ))}
+                  {!(tb?.rows || []).length && (
+                    <tr><td colSpan={3} className="py-6 text-center font-mono text-muted">No Trial Balance loaded. Ensure Tally is online.</td></tr>
+                  )}
+                </tbody>
+                <tfoot className="border-t border-foreground bg-background font-mono font-bold">
+                  <tr>
+                    <td className="px-3 py-2">TOTAL</td>
+                    <td className="px-3 py-2 text-right">{formatINR(tb?.total_debit || 0)}</td>
+                    <td className="px-3 py-2 text-right">{formatINR(tb?.total_credit || 0)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {subTab === "gst" && gst && (
+        <div className="space-y-5">
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={downloadGstJson}
+              className="inline-flex items-center gap-1.5 border border-border bg-surface px-3 py-1.5 font-mono text-xs hover:border-foreground"
+            >
+              <Download className="h-3.5 w-3.5" /> DOWNLOAD GSTR JSON
+            </button>
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="border border-border bg-surface p-4">
+              <div className="font-mono text-[10px] uppercase text-muted">GSTR-3B Output Tax</div>
+              <div className="mt-1 font-mono text-lg font-bold text-foreground">
+                {formatINR((gst.gstr3b.output_cgst || 0) + (gst.gstr3b.output_sgst || 0) + (gst.gstr3b.output_igst || 0))}
+              </div>
+              <div className="mt-1 font-mono text-[11px] text-muted">Taxable Sales: {formatINR(gst.gstr3b.outward_taxable)}</div>
+            </div>
+            <div className="border border-border bg-surface p-4">
+              <div className="font-mono text-[10px] uppercase text-muted">Input Tax Credit (ITC)</div>
+              <div className="mt-1 font-mono text-lg font-bold text-emerald-700">
+                {formatINR((gst.gstr3b.itc_cgst || 0) + (gst.gstr3b.itc_sgst || 0) + (gst.gstr3b.itc_igst || 0))}
+              </div>
+              <div className="mt-1 font-mono text-[11px] text-muted">Taxable Purchases: {formatINR(gst.gstr3b.inward_taxable)}</div>
+            </div>
+            <div className="border border-border bg-surface p-4">
+              <div className="font-mono text-[10px] uppercase text-muted">Net GST Payable</div>
+              <div className="mt-1 font-mono text-lg font-bold text-accent">{formatINR(gst.gstr3b.net_total_payable)}</div>
+              <div className="mt-1 font-mono text-[11px] text-muted">B2B: {gst.gstr1.b2b_count} · B2C: {gst.gstr1.b2c_count}</div>
+            </div>
+          </div>
+
+          <div className="border border-border bg-surface p-5">
+            <h4 className="border-b border-border pb-2 font-mono text-xs font-semibold uppercase">GSTR-1 HSN-Wise Summary</h4>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-border bg-background font-mono text-[10px] uppercase text-muted">
+                  <tr>
+                    <th className="px-3 py-2">HSN / SAC</th>
+                    <th className="px-3 py-2 text-right">Qty</th>
+                    <th className="px-3 py-2 text-right">Taxable Value</th>
+                    <th className="px-3 py-2 text-right">Total Tax</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {(gst.gstr1.hsn_summary || []).map((h, i) => (
+                    <tr key={i}>
+                      <td className="px-3 py-1.5 font-mono">{h.hsn}</td>
+                      <td className="px-3 py-1.5 text-right font-mono">{h.qty}</td>
+                      <td className="px-3 py-1.5 text-right font-mono">{formatINR(h.taxable)}</td>
+                      <td className="px-3 py-1.5 text-right font-mono">{formatINR(h.tax)}</td>
+                    </tr>
+                  ))}
+                  {!(gst.gstr1.hsn_summary || []).length && (
+                    <tr><td colSpan={4} className="py-6 text-center font-mono text-muted">No Sales Invoices in selected period.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {subTab === "tds" && (
+        <div className="border border-border bg-surface p-5">
+          <div className="flex items-center justify-between border-b border-border pb-3">
+            <div className="flex items-center gap-2">
+              <ShieldAlert className="h-4 w-4 text-accent" />
+              <h4 className="font-mono text-xs font-semibold uppercase">
+                TDS Threshold Alerts (194C / 194J / 194H / 194Q) — Est. TDS: {formatINR(tds?.total_estimated_tds || 0)}
+              </h4>
+            </div>
+          </div>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-border bg-background font-mono text-[10px] uppercase text-muted">
+                <tr>
+                  <th className="px-3 py-2">Vendor / Party</th>
+                  <th className="px-3 py-2 text-right">Total Value</th>
+                  <th className="px-3 py-2">Applicable Section(s)</th>
+                  <th className="px-3 py-2 text-right">Est. TDS</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {(tds?.flagged_vendors || []).map((v, i) => (
+                  <tr key={i}>
+                    <td className="px-3 py-2 font-medium">{v.vendor_name}</td>
+                    <td className="px-3 py-2 text-right font-mono">{formatINR(v.total_value)}</td>
+                    <td className="px-3 py-2 font-mono text-accent">{v.applicable_sections}</td>
+                    <td className="px-3 py-2 text-right font-mono font-semibold">{formatINR(v.estimated_tds)}</td>
+                  </tr>
+                ))}
+                {!(tds?.flagged_vendors || []).length && (
+                  <tr><td colSpan={4} className="py-6 text-center font-mono text-muted">No vendors crossing TDS thresholds in this period.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {subTab === "brs" && (
+        <div className="border border-border bg-surface p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+            <div>
+              <h4 className="font-mono text-xs font-semibold uppercase">Bank Statement Reconciliation (BRS)</h4>
+              <p className="mt-0.5 font-mono text-[11px] text-muted">
+                Upload Bank Statement (.csv or .xlsx with Date, Description, Debit/Credit/Amount) to auto-match Tally Payment &amp; Receipt vouchers.
+              </p>
+            </div>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 bg-foreground px-4 py-2 font-mono text-xs text-surface hover:bg-accent">
+              <Upload className="h-3.5 w-3.5" /> {brsUploading ? "RECONCILING..." : "UPLOAD BANK STATEMENT"}
+              <input type="file" accept=".csv,.xlsx,.xls" onChange={handleBrsUpload} className="hidden" />
+            </label>
+          </div>
+
+          {brs && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 font-mono text-xs">
+                <div className="border border-border bg-background p-3"><div className="text-muted">BANK TXNS</div><div className="text-base font-bold">{brs.bank_count}</div></div>
+                <div className="border border-border bg-background p-3"><div className="text-muted">TALLY VOUCHERS</div><div className="text-base font-bold">{brs.tally_count}</div></div>
+                <div className="border border-emerald-300 bg-emerald-50 p-3 text-emerald-800"><div>MATCHED</div><div className="text-base font-bold">{brs.matched_count}</div></div>
+                <div className="border border-accent/40 bg-accent/10 p-3 text-accent"><div>UNMATCHED BANK</div><div className="text-base font-bold">{brs.unmatched_bank?.length || 0}</div></div>
+              </div>
+
+              {brs.unmatched_bank?.length > 0 && (
+                <div>
+                  <div className="font-mono text-[11px] font-semibold uppercase text-accent mb-2">Unmatched Bank Entries</div>
+                  <div className="max-h-64 overflow-y-auto border border-border">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-border bg-background font-mono text-[10px] uppercase text-muted">
+                        <tr><th className="px-3 py-1.5">Date</th><th className="px-3 py-1.5">Description</th><th className="px-3 py-1.5">Type</th><th className="px-3 py-1.5 text-right">Amount</th></tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {brs.unmatched_bank.map((b, i) => (
+                          <tr key={i}>
+                            <td className="px-3 py-1.5 font-mono">{b.date}</td>
+                            <td className="px-3 py-1.5">{b.description}</td>
+                            <td className="px-3 py-1.5 font-mono">{b.type}</td>
+                            <td className="px-3 py-1.5 text-right font-mono">{formatINR(b.amount)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

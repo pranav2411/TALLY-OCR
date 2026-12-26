@@ -75,6 +75,7 @@ DEFAULT_ENABLED_TABS = {
     "payments": True,
     "reports": True,
     "balance_sheet": True,
+    "ca_suite": True,
 }
 
 
