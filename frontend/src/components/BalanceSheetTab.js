@@ -184,11 +184,11 @@ export default function BalanceSheetTab() {
                 <div
                   key={`${row.name}-${idx}`}
                   className={`flex justify-between px-4 py-2 text-xs ${
-                    row.is_sub ? "pl-8 text-muted" : "font-semibold text-foreground bg-background/40"
+                    row.is_sub ? "pl-8 text-foreground/85" : "font-semibold text-foreground bg-background/40"
                   }`}
                 >
                   <span>{row.name}</span>
-                  <span className="font-mono">{formatINR(row.amount)}</span>
+                  <span className="font-mono">{row.amount ? formatINR(row.amount) : "-"}</span>
                 </div>
               ))}
               {!liabilities.length && (
@@ -214,11 +214,11 @@ export default function BalanceSheetTab() {
                 <div
                   key={`${row.name}-${idx}`}
                   className={`flex justify-between px-4 py-2 text-xs ${
-                    row.is_sub ? "pl-8 text-muted" : "font-semibold text-foreground bg-background/40"
+                    row.is_sub ? "pl-8 text-foreground/85" : "font-semibold text-foreground bg-background/40"
                   }`}
                 >
                   <span>{row.name}</span>
-                  <span className="font-mono">{formatINR(row.amount)}</span>
+                  <span className="font-mono">{row.amount ? formatINR(row.amount) : "-"}</span>
                 </div>
               ))}
               {!assets.length && (

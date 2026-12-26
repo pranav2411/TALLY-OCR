@@ -200,8 +200,8 @@ export default function CASuiteTab() {
                 </div>
                 <div className="divide-y divide-border/60">
                   {(pnl?.expenses || []).map((r, i) => (
-                    <div key={i} className={`flex justify-between px-3 py-1.5 text-xs ${r.is_sub ? "pl-7 text-muted" : "font-semibold"}`}>
-                      <span>{r.name}</span><span className="font-mono">{formatINR(r.amount)}</span>
+                    <div key={i} className={`flex justify-between px-3 py-1.5 text-xs ${r.is_sub ? "pl-7 text-foreground/85" : "font-semibold text-foreground bg-background/40"}`}>
+                      <span>{r.name}</span><span className="font-mono">{r.amount ? formatINR(r.amount) : "-"}</span>
                     </div>
                   ))}
                   {!(pnl?.expenses || []).length && <div className="p-4 text-center font-mono text-xs text-muted">No P&amp;L data loaded.</div>}
@@ -216,8 +216,8 @@ export default function CASuiteTab() {
                 </div>
                 <div className="divide-y divide-border/60">
                   {(pnl?.incomes || []).map((r, i) => (
-                    <div key={i} className={`flex justify-between px-3 py-1.5 text-xs ${r.is_sub ? "pl-7 text-muted" : "font-semibold"}`}>
-                      <span>{r.name}</span><span className="font-mono">{formatINR(r.amount)}</span>
+                    <div key={i} className={`flex justify-between px-3 py-1.5 text-xs ${r.is_sub ? "pl-7 text-foreground/85" : "font-semibold text-foreground bg-background/40"}`}>
+                      <span>{r.name}</span><span className="font-mono">{r.amount ? formatINR(r.amount) : "-"}</span>
                     </div>
                   ))}
                   {!(pnl?.incomes || []).length && <div className="p-4 text-center font-mono text-xs text-muted">No P&amp;L data loaded.</div>}
