@@ -248,8 +248,8 @@ export default function PaymentsTab() {
                 To Collect: {formatINR(outstanding.total_receivable)}
               </h3>
             </div>
-            <button onClick={() => loadAll()} className="inline-flex items-center gap-1 border border-border bg-background px-2.5 py-1 font-mono text-[11px] text-muted hover:border-foreground hover:text-foreground">
-              <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} /> SYNC TALLY
+            <button onClick={() => loadAll()} disabled={loading} className="inline-flex items-center gap-1 border border-border bg-background px-2.5 py-1 font-mono text-[11px] text-muted hover:border-foreground hover:text-foreground disabled:opacity-50">
+              <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} /> {loading ? "SYNCING..." : "SYNC TALLY"}
             </button>
           </div>
           <div className="mt-3 max-h-56 overflow-y-auto">

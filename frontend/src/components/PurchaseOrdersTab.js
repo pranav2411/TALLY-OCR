@@ -454,9 +454,10 @@ export default function PurchaseOrdersTab({ stockItems, prefillItem }) {
                   setLoading(false);
                 }
               }}
-              className="inline-flex items-center gap-1.5 bg-foreground px-3 py-1.5 font-mono text-[11px] font-medium text-surface hover:bg-accent"
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 bg-foreground px-3 py-1.5 font-mono text-[11px] font-medium text-surface hover:bg-accent disabled:opacity-50"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> SYNC POS FROM TALLY
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> {loading ? "SYNCING..." : "SYNC POS FROM TALLY"}
             </button>
             <button
               type="button"
@@ -467,9 +468,10 @@ export default function PurchaseOrdersTab({ stockItems, prefillItem }) {
             </button>
             <button
               onClick={viewMode === "local" ? loadData : loadTallyPos}
-              className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-1.5 font-mono text-[11px] text-muted hover:border-foreground hover:text-foreground"
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-1.5 font-mono text-[11px] text-muted hover:border-foreground hover:text-foreground disabled:opacity-50"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin text-accent" : ""}`} /> REFRESH
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin text-accent" : ""}`} /> {loading ? "REFRESHING..." : "REFRESH"}
             </button>
           </div>
         </div>

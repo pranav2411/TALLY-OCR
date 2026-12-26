@@ -2635,8 +2635,8 @@ def fetch_tally_balance_sheet(from_date: str = "", to_date: str = "") -> dict:
 </ENVELOPE>"""
 
     raw = send_tally_request(xml_req, timeout=25)
-    # Tally Balance Sheet XML alternates <BSNAME> and <BSAMT> blocks
-    tokens = re.findall(r"<(BSNAME|BSAMT)>(.*?)</\1>", raw, re.DOTALL)
+    # Tally Balance Sheet XML alternates <BSNAME>/<DSPACCNAME> and <BSAMT> blocks
+    tokens = re.findall(r"<(BSNAME|DSPACCNAME|BSAMT)\b[^>]*>(.*?)</\1>", raw, re.DOTALL)
 
     LIABILITY_HINTS = {
         "capital account", "reserves & surplus", "loans (liability)", "bank od a/c",
@@ -2655,12 +2655,12 @@ def fetch_tally_balance_sheet(from_date: str = "", to_date: str = "") -> dict:
     last_side = "liability"
 
     for tag, body in tokens:
-        if tag == "BSNAME":
-            m = re.search(r"<DSPDISPNAME>(.*?)</DSPDISPNAME>", body, re.DOTALL)
+        if tag in {"BSNAME", "DSPACCNAME"}:
+            m = re.search(r"<DSPDISPNAME\b[^>]*>(.*?)</DSPDISPNAME>", body, re.DOTALL)
             pending_name = clean_xml_text(m.group(1)) if m else clean_xml_text(body)
         elif tag == "BSAMT" and pending_name:
-            sub_m = re.search(r"<BSSUBAMT>(.*?)</BSSUBAMT>", body, re.DOTALL)
-            main_m = re.search(r"<BSMAINAMT>(.*?)</BSMAINAMT>", body, re.DOTALL)
+            sub_m = re.search(r"<BSSUBAMT\b[^>]*>(.*?)</BSSUBAMT>", body, re.DOTALL)
+            main_m = re.search(r"<BSMAINAMT\b[^>]*>(.*?)</BSMAINAMT>", body, re.DOTALL)
             sub_val = _safe_float(sub_m.group(1)) if sub_m else 0.0
             main_val = _safe_float(main_m.group(1)) if main_m else 0.0
             # Check sign of raw amount (Tally: negative = Debit/Asset or Liability depending on side)
@@ -2693,8 +2693,34 @@ def fetch_tally_balance_sheet(from_date: str = "", to_date: str = "") -> dict:
                     assets.append(row)
             pending_name = ""
 
+    if not liabilities and not assets:
+        logger.warning(f"Balance Sheet XML returned 0 parsed rows (raw={raw[:400]}), using Group Collection fallback")
+        grp_rows = _fetch_tally_group_balances(f_date, t_date)
+        rev_net = 0.0
+        for g in grp_rows:
+            if g["is_revenue"]:
+                rev_net += g["signed_balance"]  # Credit (+) = profit, Debit (-) = loss
+                continue
+            if g["amount"] == 0:
+                continue
+            row = {"name": g["name"], "amount": g["amount"], "is_sub": bool(g["parent"] and g["parent"].lower() != "primary")}
+            if g["signed_balance"] >= 0:
+                liabilities.append(row)
+            else:
+                assets.append(row)
+        if abs(rev_net) > 0.01:
+            pnl_row = {"name": "Profit & Loss A/c", "amount": round(abs(rev_net), 2), "is_sub": False}
+            if rev_net >= 0:
+                liabilities.append(pnl_row)
+            else:
+                assets.append(pnl_row)
+
     liab_total = round(sum(r["amount"] for r in liabilities if not r["is_sub"]), 2)
     asset_total = round(sum(r["amount"] for r in assets if not r["is_sub"]), 2)
+    if liab_total == 0 and liabilities:
+        liab_total = round(sum(r["amount"] for r in liabilities), 2)
+    if asset_total == 0 and assets:
+        asset_total = round(sum(r["amount"] for r in assets), 2)
 
     return {
         "company": company_name,
@@ -2766,6 +2792,59 @@ def _tally_date_vars(from_date: str, to_date: str):
     return f_date, t_date, sv
 
 
+def _fetch_tally_group_balances(from_date: str, to_date: str) -> List[dict]:
+    _, company_name, _, _ = get_runtime_tally_config()
+    _, _, sv_dates = _tally_date_vars(from_date, to_date)
+    xml_req = f"""<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Collection</TYPE>
+    <ID>GroupBalances</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      <STATICVARIABLES>
+        <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+        <SVCURRENTCOMPANY>{xml_escape(company_name)}</SVCURRENTCOMPANY>
+        {sv_dates}
+      </STATICVARIABLES>
+      <TDL>
+        <TDLMESSAGE>
+          <COLLECTION NAME="GroupBalances" ISINITIALIZE="Yes">
+            <TYPE>Group</TYPE>
+            <FETCH>Name, Parent, IsRevenue, ClosingBalance</FETCH>
+          </COLLECTION>
+        </TDLMESSAGE>
+      </TDL>
+    </DESC>
+  </BODY>
+</ENVELOPE>"""
+    raw = send_tally_request(xml_req, timeout=20)
+    out = []
+    for m in re.finditer(r'<GROUP\b[^>]*NAME="([^"]+)"[^>]*>(.*?)</GROUP>', raw, re.DOTALL):
+        name = clean_xml_text(m.group(1)).strip()
+        body = m.group(2)
+        if not name:
+            continue
+        p_m = re.search(r"<PARENT\b[^>]*>(.*?)</PARENT>", body, re.DOTALL)
+        rev_m = re.search(r"<ISREVENUE\b[^>]*>(.*?)</ISREVENUE>", body, re.DOTALL)
+        cb_m = re.search(r"<CLOSINGBALANCE\b[^>]*>(.*?)</CLOSINGBALANCE>", body, re.DOTALL)
+        parent = clean_xml_text(p_m.group(1)).strip() if p_m else ""
+        is_rev = (clean_xml_text(rev_m.group(1)).strip().lower() == "yes") if rev_m else False
+        raw_cb = clean_xml_text(cb_m.group(1)).replace(",", "") if cb_m else "0"
+        num_m = re.search(r"([-+]?\d*\.?\d+)", raw_cb)
+        signed = float(num_m.group(1)) if num_m else 0.0
+        out.append({
+            "name": name,
+            "parent": parent.replace("&#4;", "").strip(),
+            "is_revenue": is_rev,
+            "signed_balance": round(signed, 2),
+            "amount": round(abs(signed), 2),
+        })
+    return out
+
+
 def fetch_tally_pnl(from_date: str = "", to_date: str = "") -> dict:
     _, company_name, _, _ = get_runtime_tally_config()
     f_date, t_date, sv_dates = _tally_date_vars(from_date, to_date)
@@ -2788,9 +2867,7 @@ def fetch_tally_pnl(from_date: str = "", to_date: str = "") -> dict:
   </BODY>
 </ENVELOPE>"""
     raw = send_tally_request(xml_req, timeout=25)
-    tokens = re.findall(r"<(PLNAME|PLAMT)>(.*?)</\1>", raw, re.DOTALL)
-    if not tokens:
-        tokens = re.findall(r"<(DSPACCNAME|PLAMT)>(.*?)</\1>", raw, re.DOTALL)
+    tokens = re.findall(r"<(PLNAME|DSPACCNAME|PLAMT)\b[^>]*>(.*?)</\1>", raw, re.DOTALL)
 
     EXPENSE_HINTS = {
         "opening stock", "purchase accounts", "direct expenses", "indirect expenses",
@@ -2836,8 +2913,22 @@ def fetch_tally_pnl(from_date: str = "", to_date: str = "") -> dict:
                     incomes.append(row)
             pending_name = ""
 
+    if not expenses and not incomes:
+        for g in _fetch_tally_group_balances(f_date, t_date):
+            if not g["is_revenue"] or g["amount"] == 0:
+                continue
+            row = {"name": g["name"], "amount": g["amount"], "is_sub": bool(g["parent"] and g["parent"].lower() != "primary")}
+            if g["signed_balance"] < 0:
+                expenses.append(row)
+            else:
+                incomes.append(row)
+
     exp_total = round(sum(r["amount"] for r in expenses if not r["is_sub"]), 2)
     inc_total = round(sum(r["amount"] for r in incomes if not r["is_sub"]), 2)
+    if exp_total == 0 and expenses:
+        exp_total = round(sum(r["amount"] for r in expenses), 2)
+    if inc_total == 0 and incomes:
+        inc_total = round(sum(r["amount"] for r in incomes), 2)
     return {
         "company": company_name,
         "from_date": f_date,
@@ -2893,6 +2984,16 @@ def fetch_tally_trial_balance(from_date: str = "", to_date: str = "") -> dict:
         total_dr = round(total_dr + dr, 2)
         total_cr = round(total_cr + cr, 2)
         rows.append({"name": name, "debit": round(dr, 2), "credit": round(cr, 2)})
+
+    if not rows:
+        for g in _fetch_tally_group_balances(f_date, t_date):
+            if g["amount"] == 0:
+                continue
+            dr = g["amount"] if g["signed_balance"] < 0 else 0.0
+            cr = g["amount"] if g["signed_balance"] > 0 else 0.0
+            total_dr = round(total_dr + dr, 2)
+            total_cr = round(total_cr + cr, 2)
+            rows.append({"name": g["name"], "debit": dr, "credit": cr})
 
     return {
         "company": company_name,

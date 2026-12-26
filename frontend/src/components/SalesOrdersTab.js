@@ -385,9 +385,10 @@ export default function SalesOrdersTab({ stockItems = [], boms = [], onChanged }
                   setLoading(false);
                 }
               }}
-              className="inline-flex items-center gap-1.5 bg-foreground px-3 py-1.5 font-mono text-[11px] font-medium text-surface hover:bg-accent"
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 bg-foreground px-3 py-1.5 font-mono text-[11px] font-medium text-surface hover:bg-accent disabled:opacity-50"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> SYNC SALES ORDERS FROM TALLY
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> {loading ? "SYNCING..." : "SYNC SALES ORDERS FROM TALLY"}
             </button>
             <button
               type="button"
@@ -396,8 +397,8 @@ export default function SalesOrdersTab({ stockItems = [], boms = [], onChanged }
             >
               <FileSpreadsheet className="h-3.5 w-3.5" /> EXCEL
             </button>
-            <button onClick={loadData} className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-1.5 font-mono text-[11px] text-muted hover:border-foreground hover:text-foreground">
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin text-accent" : ""}`} /> REFRESH
+            <button onClick={loadData} disabled={loading} className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-1.5 font-mono text-[11px] text-muted hover:border-foreground hover:text-foreground disabled:opacity-50">
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin text-accent" : ""}`} /> {loading ? "REFRESHING..." : "REFRESH"}
             </button>
           </div>
         </div>
