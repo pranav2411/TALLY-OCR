@@ -19,9 +19,11 @@ function buildDynamicFys(startYear = 2018) {
   return list;
 }
 
-function TreeNodeList({ nodes, expanded, onToggle, depth = 0 }) {
+function TreeNodeList({ nodes, expanded, groupLedgers, onToggle, depth = 0 }) {
   return (nodes || []).map((node, idx) => {
-    const hasChildren = Array.isArray(node.children) && node.children.length > 0;
+    const extraLedgers = !node.is_ledger ? (groupLedgers[node.name] || []) : [];
+    const childList = [...(node.children || []), ...extraLedgers];
+    const hasChildren = !node.is_ledger && (childList.length > 0 || node.can_expand);
     const isOpen = Boolean(expanded[node.name]);
     return (
       <div key={`${node.name}-${depth}-${idx}`}>
@@ -44,7 +46,7 @@ function TreeNodeList({ nodes, expanded, onToggle, depth = 0 }) {
         </div>
         {hasChildren && isOpen && (
           <div className="divide-y divide-border/40">
-            <TreeNodeList nodes={node.children} expanded={expanded} onToggle={onToggle} depth={depth + 1} />
+            <TreeNodeList nodes={childList} expanded={expanded} groupLedgers={groupLedgers} onToggle={onToggle} depth={depth + 1} />
           </div>
         )}
       </div>
@@ -71,6 +73,7 @@ export default function BalanceSheetTab() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [expanded, setExpanded] = useState({});
+  const [groupLedgers, setGroupLedgers] = useState({});
 
   async function fetchSheet(f = fromDate, t = toDate) {
     setLoading(true);
@@ -103,8 +106,19 @@ export default function BalanceSheetTab() {
     }
   }
 
-  function toggleGroup(name) {
-    setExpanded((prev) => ({ ...prev, [name]: !prev[name] }));
+  async function toggleGroup(name) {
+    const nextOpen = !expanded[name];
+    setExpanded((prev) => ({ ...prev, [name]: nextOpen }));
+    if (nextOpen && !groupLedgers[name] && name !== "Profit & Loss A/c") {
+      try {
+        const res = await apiFetch(
+          `/api/reports/group-ledgers?group_name=${encodeURIComponent(name)}&from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`
+        );
+        setGroupLedgers((prev) => ({ ...prev, [name]: res?.ledgers || [] }));
+      } catch {
+        // ignore per-group fetch error
+      }
+    }
   }
 
   function handleDownloadExcel() {
@@ -255,7 +269,7 @@ export default function BalanceSheetTab() {
               {loading && !liabilitiesTree.length ? (
                 <div className="px-4 py-2"><StatementSkeleton rows={6} /></div>
               ) : liabilitiesTree.length ? (
-                <TreeNodeList nodes={liabilitiesTree} expanded={expanded} onToggle={toggleGroup} />
+                <TreeNodeList nodes={liabilitiesTree} expanded={expanded} groupLedgers={groupLedgers} onToggle={toggleGroup} />
               ) : (
                 <div className="px-4 py-6 text-center font-mono text-xs text-muted">
                   No liabilities fetched yet. Ensure Tally is online and click FETCH.
@@ -278,7 +292,7 @@ export default function BalanceSheetTab() {
               {loading && !assetsTree.length ? (
                 <div className="px-4 py-2"><StatementSkeleton rows={6} /></div>
               ) : assetsTree.length ? (
-                <TreeNodeList nodes={assetsTree} expanded={expanded} onToggle={toggleGroup} />
+                <TreeNodeList nodes={assetsTree} expanded={expanded} groupLedgers={groupLedgers} onToggle={toggleGroup} />
               ) : (
                 <div className="px-4 py-6 text-center font-mono text-xs text-muted">
                   No assets fetched yet. Ensure Tally is online and click FETCH.

@@ -11,6 +11,7 @@ from app.models import Customer, SalesInvoice, ScannedInvoice, StockItem, TallyC
 from app.services.tally_service import (
     fetch_tally_balance_sheet,
     fetch_tally_companies,
+    fetch_tally_group_ledgers,
     fetch_tally_outstanding,
     fetch_tally_pnl,
     fetch_tally_trial_balance,
@@ -111,7 +112,7 @@ def get_trial_balance(from_date: Optional[str] = None, to_date: Optional[str] = 
         }
 
 
-def _flatten_ca_tree(nodes: list, expanded_set: set, expand_all: bool, depth: int = 0) -> list:
+def _flatten_ca_tree(nodes: list, expanded_set: set, expand_all: bool, from_date: str = "", to_date: str = "", depth: int = 0) -> list:
     out = []
     for n in nodes or []:
         out.append({
@@ -121,9 +122,15 @@ def _flatten_ca_tree(nodes: list, expanded_set: set, expand_all: bool, depth: in
             "credit": n.get("credit", 0),
             "is_sub": depth > 0,
         })
-        children = n.get("children") or []
-        if children and (expand_all or n["name"] in expanded_set):
-            out.extend(_flatten_ca_tree(children, expanded_set, expand_all, depth + 1))
+        children = list(n.get("children") or [])
+        if expand_all or n["name"] in expanded_set:
+            if not n.get("is_ledger") and n["name"] != "Profit & Loss A/c":
+                try:
+                    children.extend(fetch_tally_group_ledgers(n["name"], from_date, to_date))
+                except Exception:
+                    pass
+            if children:
+                out.extend(_flatten_ca_tree(children, expanded_set, expand_all, from_date, to_date, depth + 1))
     return out
 
 
@@ -153,8 +160,8 @@ def export_pnl_excel(
     expand_all = (expanded or "").strip() == "__ALL__"
     exp_set = {x.strip() for x in (expanded or "").split(",") if x.strip()}
     if data.get("expenses_tree") or data.get("incomes_tree"):
-        exps = _flatten_ca_tree(data.get("expenses_tree") or [], exp_set, expand_all)
-        incs = _flatten_ca_tree(data.get("incomes_tree") or [], exp_set, expand_all)
+        exps = _flatten_ca_tree(data.get("expenses_tree") or [], exp_set, expand_all, data.get("from_date") or "", data.get("to_date") or "")
+        incs = _flatten_ca_tree(data.get("incomes_tree") or [], exp_set, expand_all, data.get("from_date") or "", data.get("to_date") or "")
     else:
         exps = data.get("expenses") or []
         incs = data.get("incomes") or []
@@ -207,7 +214,7 @@ def export_trial_balance_excel(
     expand_all = (expanded or "").strip() == "__ALL__"
     exp_set = {x.strip() for x in (expanded or "").split(",") if x.strip()}
     if data.get("tree"):
-        rows = _flatten_ca_tree(data.get("tree") or [], exp_set, expand_all)
+        rows = _flatten_ca_tree(data.get("tree") or [], exp_set, expand_all, data.get("from_date") or "", data.get("to_date") or "")
     else:
         rows = data.get("rows") or []
 

@@ -2746,15 +2746,18 @@ def _fetch_tally_group_balances(from_date: str, to_date: str) -> List[dict]:
     return out
 
 
-def _fetch_tally_ledger_balances(from_date: str, to_date: str) -> List[dict]:
+def fetch_tally_group_ledgers(group_name: str, from_date: str = "", to_date: str = "") -> List[dict]:
     _, company_name, _, _ = get_runtime_tally_config()
-    _, _, sv_dates = _tally_date_vars(from_date, to_date)
+    f_date, t_date, sv_dates = _tally_date_vars(from_date, to_date)
+    gname = (group_name or "").strip()
+    if not gname:
+        return []
     xml_req = f"""<ENVELOPE>
   <HEADER>
     <VERSION>1</VERSION>
     <TALLYREQUEST>Export</TALLYREQUEST>
     <TYPE>Collection</TYPE>
-    <ID>LedgerBalances</ID>
+    <ID>GroupLedgers</ID>
   </HEADER>
   <BODY>
     <DESC>
@@ -2765,8 +2768,9 @@ def _fetch_tally_ledger_balances(from_date: str, to_date: str) -> List[dict]:
       </STATICVARIABLES>
       <TDL>
         <TDLMESSAGE>
-          <COLLECTION NAME="LedgerBalances" ISINITIALIZE="Yes">
+          <COLLECTION NAME="GroupLedgers" ISINITIALIZE="Yes">
             <TYPE>Ledger</TYPE>
+            <CHILDOF>{xml_escape(gname)}</CHILDOF>
             <FETCH>Name, Parent, ClosingBalance</FETCH>
           </COLLECTION>
         </TDLMESSAGE>
@@ -2774,7 +2778,7 @@ def _fetch_tally_ledger_balances(from_date: str, to_date: str) -> List[dict]:
     </DESC>
   </BODY>
 </ENVELOPE>"""
-    raw = send_tally_request(xml_req, timeout=25)
+    raw = send_tally_request(xml_req, timeout=15)
     out = []
     for m in re.finditer(r'<LEDGER\b[^>]*NAME="([^"]+)"[^>]*>(.*?)</LEDGER>', raw, re.DOTALL):
         name = clean_xml_text(m.group(1)).strip()
@@ -2784,6 +2788,8 @@ def _fetch_tally_ledger_balances(from_date: str, to_date: str) -> List[dict]:
         p_m = re.search(r"<PARENT\b[^>]*>(.*?)</PARENT>", body, re.DOTALL)
         cb_m = re.search(r"<CLOSINGBALANCE\b[^>]*>(.*?)</CLOSINGBALANCE>", body, re.DOTALL)
         parent = (clean_xml_text(p_m.group(1)).replace("&#4;", "").strip()) if p_m else ""
+        if parent and parent.lower() != gname.lower():
+            continue
         raw_cb = clean_xml_text(cb_m.group(1)).replace(",", "") if cb_m else "0"
         num_m = re.search(r"([-+]?\d*\.?\d+)", raw_cb)
         signed = float(num_m.group(1)) if num_m else 0.0
@@ -2794,7 +2800,10 @@ def _fetch_tally_ledger_balances(from_date: str, to_date: str) -> List[dict]:
             "parent": parent,
             "signed_balance": round(signed, 2),
             "amount": round(abs(signed), 2),
+            "debit": round(abs(signed), 2) if signed < 0 else 0.0,
+            "credit": round(abs(signed), 2) if signed > 0 else 0.0,
             "is_ledger": True,
+            "children": [],
         })
     return out
 
@@ -2810,7 +2819,6 @@ def _build_tally_account_trees(from_date: str, to_date: str) -> dict:
         return _account_tree_cache["data"]
     try:
         groups = _fetch_tally_group_balances(from_date, to_date)
-        ledgers = _fetch_tally_ledger_balances(from_date, to_date)
     except Exception:
         return {
             "liabilities_tree": [],
@@ -2838,26 +2846,12 @@ def _build_tally_account_trees(from_date: str, to_date: str) -> dict:
             "is_ledger": False,
         })
 
-    ledgers_by_parent = {}
-    for l in ledgers:
-        pkey = (l["parent"] or "").strip().lower()
-        ledgers_by_parent.setdefault(pkey, []).append({
-            "name": l["name"],
-            "amount": l["amount"],
-            "signed_balance": l["signed_balance"],
-            "debit": l["amount"] if l["signed_balance"] < 0 else 0.0,
-            "credit": l["amount"] if l["signed_balance"] > 0 else 0.0,
-            "is_ledger": True,
-            "children": [],
-        })
-
     def _attach_children(node: dict, depth: int = 0) -> dict:
         if depth > 6:
-            return {**node, "children": []}
+            return {**node, "children": [], "can_expand": False}
         key = node["name"].strip().lower()
         sub_grps = [_attach_children(c, depth + 1) for c in children_by_parent.get(key, [])]
-        sub_leds = ledgers_by_parent.get(key, [])
-        return {**node, "children": sub_grps + sub_leds}
+        return {**node, "children": sub_grps, "can_expand": True}
 
     LIAB_PRIMARIES = {"capital account", "loans (liability)", "current liabilities", "branch / divisions", "suspense a/c"}
     ASSET_PRIMARIES = {"fixed assets", "investments", "current assets", "misc. expenses (asset)"}

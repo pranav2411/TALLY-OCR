@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import PurchaseOrder, SalesInvoice, SalesOrder, ScannedInvoice
-from app.services.tally_service import fetch_tally_balance_sheet, fetch_tally_vouchers, get_available_fys, get_runtime_tally_config
+from app.services.tally_service import fetch_tally_balance_sheet, fetch_tally_group_ledgers, fetch_tally_vouchers, get_available_fys, get_runtime_tally_config
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
@@ -1070,6 +1070,14 @@ def download_all_items_excel(
     )
 
 
+@router.get("/group-ledgers")
+def get_group_ledgers(group_name: str, from_date: Optional[str] = None, to_date: Optional[str] = None):
+    try:
+        return {"group_name": group_name, "ledgers": fetch_tally_group_ledgers(group_name, from_date or "", to_date or "")}
+    except Exception as e:
+        return {"group_name": group_name, "ledgers": [], "error": str(e)}
+
+
 @router.get("/balance-sheet")
 def get_balance_sheet(from_date: Optional[str] = None, to_date: Optional[str] = None):
     try:
@@ -1088,13 +1096,19 @@ def get_balance_sheet(from_date: Optional[str] = None, to_date: Optional[str] = 
         }
 
 
-def _flatten_bs_tree(nodes: list, expanded_set: set, expand_all: bool, depth: int = 0) -> list:
+def _flatten_bs_tree(nodes: list, expanded_set: set, expand_all: bool, from_date: str = "", to_date: str = "", depth: int = 0) -> list:
     rows = []
     for n in nodes or []:
         rows.append({"name": ("   " * depth) + n["name"], "amount": n["amount"], "is_sub": depth > 0})
-        children = n.get("children") or []
-        if children and (expand_all or n["name"] in expanded_set):
-            rows.extend(_flatten_bs_tree(children, expanded_set, expand_all, depth + 1))
+        children = list(n.get("children") or [])
+        if expand_all or n["name"] in expanded_set:
+            if not n.get("is_ledger") and n["name"] != "Profit & Loss A/c":
+                try:
+                    children.extend(fetch_tally_group_ledgers(n["name"], from_date, to_date))
+                except Exception:
+                    pass
+            if children:
+                rows.extend(_flatten_bs_tree(children, expanded_set, expand_all, from_date, to_date, depth + 1))
     return rows
 
 
@@ -1124,8 +1138,8 @@ def export_balance_sheet_excel(
     expand_all = (expanded or "").strip() == "__ALL__"
     exp_set = {x.strip() for x in (expanded or "").split(",") if x.strip()}
     if data.get("liabilities_tree") or data.get("assets_tree"):
-        liabs = _flatten_bs_tree(data.get("liabilities_tree") or [], exp_set, expand_all)
-        assets = _flatten_bs_tree(data.get("assets_tree") or [], exp_set, expand_all)
+        liabs = _flatten_bs_tree(data.get("liabilities_tree") or [], exp_set, expand_all, data.get("from_date") or "", data.get("to_date") or "")
+        assets = _flatten_bs_tree(data.get("assets_tree") or [], exp_set, expand_all, data.get("from_date") or "", data.get("to_date") or "")
     else:
         liabs = data.get("liabilities") or []
         assets = data.get("assets") or []
