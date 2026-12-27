@@ -2788,13 +2788,13 @@ def fetch_tally_group_ledgers(group_name: str, from_date: str = "", to_date: str
         p_m = re.search(r"<PARENT\b[^>]*>(.*?)</PARENT>", body, re.DOTALL)
         cb_m = re.search(r"<CLOSINGBALANCE\b[^>]*>(.*?)</CLOSINGBALANCE>", body, re.DOTALL)
         parent = (clean_xml_text(p_m.group(1)).replace("&#4;", "").strip()) if p_m else ""
-        if parent and parent.lower() != gname.lower():
+        norm_parent = " ".join(parent.split()).lower()
+        norm_gname = " ".join(gname.split()).lower()
+        if norm_parent and norm_parent != norm_gname:
             continue
         raw_cb = clean_xml_text(cb_m.group(1)).replace(",", "") if cb_m else "0"
         num_m = re.search(r"([-+]?\d*\.?\d+)", raw_cb)
         signed = float(num_m.group(1)) if num_m else 0.0
-        if abs(signed) < 0.01:
-            continue
         out.append({
             "name": name,
             "parent": parent,
@@ -2805,6 +2805,7 @@ def fetch_tally_group_ledgers(group_name: str, from_date: str = "", to_date: str
             "is_ledger": True,
             "children": [],
         })
+    out.sort(key=lambda x: (-x["amount"], x["name"].lower()))
     return out
 
 
@@ -2832,8 +2833,6 @@ def _build_tally_account_trees(from_date: str, to_date: str) -> dict:
 
     children_by_parent = {}
     for g in groups:
-        if g["amount"] == 0:
-            continue
         pkey = (g["parent"] or "Primary").strip().lower()
         children_by_parent.setdefault(pkey, []).append({
             "name": g["name"],
@@ -2846,11 +2845,17 @@ def _build_tally_account_trees(from_date: str, to_date: str) -> dict:
             "is_ledger": False,
         })
 
-    def _attach_children(node: dict, depth: int = 0) -> dict:
+    def _attach_children(node: dict, depth: int = 0) -> dict | None:
         if depth > 6:
             return {**node, "children": [], "can_expand": False}
         key = node["name"].strip().lower()
-        sub_grps = [_attach_children(c, depth + 1) for c in children_by_parent.get(key, [])]
+        sub_grps = []
+        for c in children_by_parent.get(key, []):
+            attached = _attach_children(c, depth + 1)
+            if attached is not None:
+                sub_grps.append(attached)
+        if node["amount"] == 0 and not sub_grps:
+            return None
         return {**node, "children": sub_grps, "can_expand": True}
 
     LIAB_PRIMARIES = {"capital account", "loans (liability)", "current liabilities", "branch / divisions", "suspense a/c"}
@@ -2858,7 +2863,11 @@ def _build_tally_account_trees(from_date: str, to_date: str) -> dict:
     EXPENSE_PRIMARIES = {"purchase accounts", "direct expenses", "indirect expenses"}
     INCOME_PRIMARIES = {"sales accounts", "direct incomes", "indirect incomes"}
 
-    top_groups = [_attach_children(g) for g in children_by_parent.get("primary", [])]
+    top_groups = [
+        attached
+        for g in children_by_parent.get("primary", [])
+        if (attached := _attach_children(g)) is not None
+    ]
 
     liabilities_tree = []
     assets_tree = []

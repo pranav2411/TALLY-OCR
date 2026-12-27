@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, Download, FileSpreadsheet, Landmark, RefreshCw, ShieldAlert, Upload } from "lucide-react";
-import { apiFetch, API_BASE, formatDateDMY, formatINR } from "@/lib/api";
+import { apiFetch, API_BASE, formatDateDMY, formatINR, triggerFileDownload } from "@/lib/api";
 import DateInput from "@/components/DateInput";
 import { StatementSkeleton, TableSkeleton } from "@/components/Skeleton";
 import { useUiDialog } from "@/components/UiDialogProvider";
@@ -33,9 +33,11 @@ export default function CASuiteTab() {
   const [brsUploading, setBrsUploading] = useState(false);
   const [pnlExpanded, setPnlExpanded] = useState({});
   const [tbExpanded, setTbExpanded] = useState({});
+  const [groupLedgers, setGroupLedgers] = useState({});
 
   async function loadSection(tab = subTab, f = fromDate, t = toDate) {
     setLoading(true);
+    setGroupLedgers({});
     try {
       const qs = `from_date=${encodeURIComponent(f)}&to_date=${encodeURIComponent(t)}`;
       if (tab === "pnl_tb") {
@@ -68,19 +70,18 @@ export default function CASuiteTab() {
     }
   }
 
-  function downloadAuditPack() {
-    const base = API_BASE || "";
-    const url = `${base}/api/ca/audit-pack?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`;
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `CA_Audit_Pack_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.xlsx`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+  async function downloadAuditPack() {
+    try {
+      await triggerFileDownload(
+        `/api/ca/audit-pack?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`,
+        `CA_Audit_Pack_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.xlsx`
+      );
+    } catch (err) {
+      showAlert("Download Failed", err.message);
+    }
   }
 
-  function downloadExpandedExcel(kind) {
-    const base = API_BASE || "";
+  async function downloadExpandedExcel(kind) {
     const map = kind === "pnl" ? pnlExpanded : tbExpanded;
     const exp = encodeURIComponent(Object.keys(map).filter((k) => map[k]).join(","));
     const ep = kind === "pnl" ? "/api/ca/pnl/excel" : "/api/ca/trial-balance/excel";
@@ -88,17 +89,19 @@ export default function CASuiteTab() {
       kind === "pnl"
         ? `Profit_and_Loss_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.xlsx`
         : `Trial_Balance_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.xlsx`;
-    const a = document.createElement("a");
-    a.href = `${base}${ep}?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}&expanded=${exp}`;
-    a.download = fname;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    try {
+      await triggerFileDownload(
+        `${ep}?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}&expanded=${exp}`,
+        fname
+      );
+    } catch (err) {
+      showAlert("Download Failed", err.message);
+    }
   }
 
   function collectGroups(nodes, acc = {}) {
     for (const n of nodes || []) {
-      if (n.children && n.children.length) {
+      if (!n.is_ledger && n.name !== "Profit & Loss A/c") {
         acc[n.name] = true;
         collectGroups(n.children, acc);
       }
@@ -106,9 +109,47 @@ export default function CASuiteTab() {
     return acc;
   }
 
+  async function fetchLedgersForGroups(names) {
+    const missing = names.filter((name) => !groupLedgers[name] && name !== "Profit & Loss A/c");
+    for (let i = 0; i < missing.length; i += 5) {
+      const batch = missing.slice(i, i + 5);
+      const results = await Promise.all(
+        batch.map(async (name) => {
+          try {
+            const res = await apiFetch(
+              `/api/reports/group-ledgers?group_name=${encodeURIComponent(name)}&from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`
+            );
+            return [name, res?.ledgers || []];
+          } catch {
+            return [name, []];
+          }
+        })
+      );
+      setGroupLedgers((prev) => {
+        const next = { ...prev };
+        for (const [k, v] of results) next[k] = v;
+        return next;
+      });
+    }
+  }
+
+  function togglePnlGroup(name) {
+    const nextOpen = !pnlExpanded[name];
+    setPnlExpanded((p) => ({ ...p, [name]: nextOpen }));
+    if (nextOpen) fetchLedgersForGroups([name]);
+  }
+
+  function toggleTbGroup(name) {
+    const nextOpen = !tbExpanded[name];
+    setTbExpanded((p) => ({ ...p, [name]: nextOpen }));
+    if (nextOpen) fetchLedgersForGroups([name]);
+  }
+
   function renderAmtTree(nodes, expandedMap, toggleFn, depth = 0) {
     return (nodes || []).map((node, i) => {
-      const hasKids = Array.isArray(node.children) && node.children.length > 0;
+      const extraLedgers = !node.is_ledger ? (groupLedgers[node.name] || []) : [];
+      const childList = [...(node.children || []), ...extraLedgers];
+      const hasKids = !node.is_ledger && (childList.length > 0 || node.can_expand);
       const isOpen = Boolean(expandedMap[node.name]);
       return (
         <div key={`${node.name}-${depth}-${i}`}>
@@ -123,7 +164,7 @@ export default function CASuiteTab() {
             </span>
             <span className="font-mono">{node.amount ? formatINR(node.amount) : "-"}</span>
           </div>
-          {hasKids && isOpen && <div className="divide-y divide-border/40">{renderAmtTree(node.children, expandedMap, toggleFn, depth + 1)}</div>}
+          {hasKids && isOpen && <div className="divide-y divide-border/40">{renderAmtTree(childList, expandedMap, toggleFn, depth + 1)}</div>}
         </div>
       );
     });
@@ -133,12 +174,14 @@ export default function CASuiteTab() {
     const out = [];
     for (let i = 0; i < (nodes || []).length; i += 1) {
       const n = nodes[i];
-      const hasKids = Array.isArray(n.children) && n.children.length > 0;
+      const extraLedgers = !n.is_ledger ? (groupLedgers[n.name] || []) : [];
+      const childList = [...(n.children || []), ...extraLedgers];
+      const hasKids = !n.is_ledger && (childList.length > 0 || n.can_expand);
       const isOpen = Boolean(tbExpanded[n.name]);
       out.push(
         <tr
           key={`${n.name}-${depth}-${i}`}
-          onClick={() => hasKids && setTbExpanded((p) => ({ ...p, [n.name]: !p[n.name] }))}
+          onClick={() => hasKids && toggleTbGroup(n.name)}
           className={`${hasKids ? "cursor-pointer hover:bg-background/80" : ""} ${depth === 0 ? "font-semibold bg-background/30" : ""}`}
         >
           <td style={{ paddingLeft: `${12 + depth * 16}px` }} className="pr-3 py-1.5">
@@ -152,7 +195,7 @@ export default function CASuiteTab() {
         </tr>
       );
       if (hasKids && isOpen) {
-        out.push(...renderTbRows(n.children, depth + 1));
+        out.push(...renderTbRows(childList, depth + 1));
       }
     }
     return out;
@@ -277,7 +320,7 @@ export default function CASuiteTab() {
                 Profit &amp; Loss A/c ({formatDateDMY(fromDate)} to {formatDateDMY(toDate)})
               </h4>
               <div className="flex items-center gap-1.5">
-                <button type="button" onClick={() => setPnlExpanded({ ...collectGroups(pnl?.expenses_tree), ...collectGroups(pnl?.incomes_tree) })} className="border border-border bg-background px-2 py-0.5 font-mono text-[10px] hover:border-foreground">EXPAND ALL</button>
+                <button type="button" onClick={() => { const m = { ...collectGroups(pnl?.expenses_tree), ...collectGroups(pnl?.incomes_tree) }; setPnlExpanded(m); fetchLedgersForGroups(Object.keys(m)); }} className="border border-border bg-background px-2 py-0.5 font-mono text-[10px] hover:border-foreground">EXPAND ALL</button>
                 <button type="button" onClick={() => setPnlExpanded({})} className="border border-border bg-background px-2 py-0.5 font-mono text-[10px] hover:border-foreground">COLLAPSE</button>
                 <button type="button" onClick={() => downloadExpandedExcel("pnl")} className="inline-flex items-center gap-1 border border-border bg-background px-2.5 py-0.5 font-mono text-[10px] hover:border-foreground"><FileSpreadsheet className="h-3 w-3" /> EXCEL</button>
               </div>
@@ -291,7 +334,7 @@ export default function CASuiteTab() {
                   {loading && !(pnl?.expenses_tree?.length || pnl?.expenses?.length)
                     ? <StatementSkeleton rows={5} />
                     : (pnl?.expenses_tree?.length ? pnl.expenses_tree : pnl?.expenses || []).length
-                    ? renderAmtTree(pnl?.expenses_tree?.length ? pnl.expenses_tree : pnl?.expenses, pnlExpanded, (n) => setPnlExpanded((p) => ({ ...p, [n]: !p[n] })))
+                    ? renderAmtTree(pnl?.expenses_tree?.length ? pnl.expenses_tree : pnl?.expenses, pnlExpanded, togglePnlGroup)
                     : <div className="p-4 text-center font-mono text-xs text-muted">No P&amp;L data loaded.</div>}
                 </div>
                 <div className="flex justify-between border-t border-foreground bg-background px-3 py-2 font-mono text-xs font-bold">
@@ -306,7 +349,7 @@ export default function CASuiteTab() {
                   {loading && !(pnl?.incomes_tree?.length || pnl?.incomes?.length)
                     ? <StatementSkeleton rows={5} />
                     : (pnl?.incomes_tree?.length ? pnl.incomes_tree : pnl?.incomes || []).length
-                    ? renderAmtTree(pnl?.incomes_tree?.length ? pnl.incomes_tree : pnl?.incomes, pnlExpanded, (n) => setPnlExpanded((p) => ({ ...p, [n]: !p[n] })))
+                    ? renderAmtTree(pnl?.incomes_tree?.length ? pnl.incomes_tree : pnl?.incomes, pnlExpanded, togglePnlGroup)
                     : <div className="p-4 text-center font-mono text-xs text-muted">No P&amp;L data loaded.</div>}
                 </div>
                 <div className="flex justify-between border-t border-foreground bg-background px-3 py-2 font-mono text-xs font-bold">
@@ -323,7 +366,7 @@ export default function CASuiteTab() {
                 Trial Balance ({(tb?.tree?.length || tb?.rows?.length || 0)} Groups)
               </h4>
               <div className="flex items-center gap-1.5">
-                <button type="button" onClick={() => setTbExpanded(collectGroups(tb?.tree))} className="border border-border bg-background px-2 py-0.5 font-mono text-[10px] hover:border-foreground">EXPAND ALL</button>
+                <button type="button" onClick={() => { const m = collectGroups(tb?.tree); setTbExpanded(m); fetchLedgersForGroups(Object.keys(m)); }} className="border border-border bg-background px-2 py-0.5 font-mono text-[10px] hover:border-foreground">EXPAND ALL</button>
                 <button type="button" onClick={() => setTbExpanded({})} className="border border-border bg-background px-2 py-0.5 font-mono text-[10px] hover:border-foreground">COLLAPSE</button>
                 <button type="button" onClick={() => downloadExpandedExcel("tb")} className="inline-flex items-center gap-1 border border-border bg-background px-2.5 py-0.5 font-mono text-[10px] hover:border-foreground"><FileSpreadsheet className="h-3 w-3" /> EXCEL</button>
               </div>

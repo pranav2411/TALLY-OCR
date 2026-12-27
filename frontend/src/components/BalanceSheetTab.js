@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, FileSpreadsheet, Printer, RefreshCw, Scale } from "lucide-react";
-import { apiFetch, API_BASE, formatDateDMY, formatINR } from "@/lib/api";
+import { apiFetch, formatDateDMY, formatINR, triggerFileDownload } from "@/lib/api";
 import DateInput from "@/components/DateInput";
 import { StatementSkeleton } from "@/components/Skeleton";
 
@@ -56,7 +56,7 @@ function TreeNodeList({ nodes, expanded, groupLedgers, onToggle, depth = 0 }) {
 
 function collectGroupNames(nodes, acc = {}) {
   for (const n of nodes || []) {
-    if (n.children && n.children.length) {
+    if (!n.is_ledger && n.name !== "Profit & Loss A/c") {
       acc[n.name] = true;
       collectGroupNames(n.children, acc);
     }
@@ -77,6 +77,7 @@ export default function BalanceSheetTab() {
 
   async function fetchSheet(f = fromDate, t = toDate) {
     setLoading(true);
+    setGroupLedgers({});
     try {
       const res = await apiFetch(
         `/api/reports/balance-sheet?from_date=${encodeURIComponent(f)}&to_date=${encodeURIComponent(t)}`
@@ -121,17 +122,41 @@ export default function BalanceSheetTab() {
     }
   }
 
-  function handleDownloadExcel() {
-    const base = API_BASE || "";
+  async function expandAllGroups() {
+    const allMap = { ...collectGroupNames(liabilitiesTree), ...collectGroupNames(assetsTree) };
+    setExpanded(allMap);
+    const missing = Object.keys(allMap).filter((name) => !groupLedgers[name]);
+    for (let i = 0; i < missing.length; i += 5) {
+      const batch = missing.slice(i, i + 5);
+      const results = await Promise.all(
+        batch.map(async (name) => {
+          try {
+            const res = await apiFetch(
+              `/api/reports/group-ledgers?group_name=${encodeURIComponent(name)}&from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`
+            );
+            return [name, res?.ledgers || []];
+          } catch {
+            return [name, []];
+          }
+        })
+      );
+      setGroupLedgers((prev) => {
+        const next = { ...prev };
+        for (const [k, v] of results) next[k] = v;
+        return next;
+      });
+    }
+  }
+
+  async function handleDownloadExcel() {
     const expList = Object.keys(expanded).filter((k) => expanded[k]);
     const expParam = encodeURIComponent(expList.join(","));
-    const url = `${base}/api/reports/balance-sheet/excel?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}&expanded=${expParam}`;
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `Balance_Sheet_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.xlsx`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    const url = `/api/reports/balance-sheet/excel?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}&expanded=${expParam}`;
+    try {
+      await triggerFileDownload(url, `Balance_Sheet_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.xlsx`);
+    } catch (err) {
+      alert(err?.message || "Excel download failed");
+    }
   }
 
   const liabilitiesTree = data?.liabilities_tree?.length ? data.liabilities_tree : (data?.liabilities || []);
@@ -216,7 +241,7 @@ export default function BalanceSheetTab() {
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => setExpanded({ ...collectGroupNames(liabilitiesTree), ...collectGroupNames(assetsTree) })}
+              onClick={expandAllGroups}
               className="border border-border bg-background px-2 py-0.5 text-[10px] text-foreground hover:border-foreground"
             >
               EXPAND ALL
