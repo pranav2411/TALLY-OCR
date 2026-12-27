@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Download, FileSpreadsheet, Landmark, RefreshCw, ShieldAlert, Upload } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, FileSpreadsheet, Landmark, RefreshCw, ShieldAlert, Upload } from "lucide-react";
 import { apiFetch, API_BASE, formatDateDMY, formatINR } from "@/lib/api";
 import DateInput from "@/components/DateInput";
 import { useUiDialog } from "@/components/UiDialogProvider";
@@ -30,6 +30,8 @@ export default function CASuiteTab() {
   const [tds, setTds] = useState(null);
   const [brs, setBrs] = useState(null);
   const [brsUploading, setBrsUploading] = useState(false);
+  const [pnlExpanded, setPnlExpanded] = useState({});
+  const [tbExpanded, setTbExpanded] = useState({});
 
   async function loadSection(tab = subTab, f = fromDate, t = toDate) {
     setLoading(true);
@@ -70,10 +72,89 @@ export default function CASuiteTab() {
     const url = `${base}/api/ca/audit-pack?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`;
     const a = document.createElement("a");
     a.href = url;
-    a.download = `CA_Audit_Pack_${fromDate}_to_${toDate}.xlsx`;
+    a.download = `CA_Audit_Pack_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.xlsx`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
+  }
+
+  function downloadExpandedExcel(kind) {
+    const base = API_BASE || "";
+    const map = kind === "pnl" ? pnlExpanded : tbExpanded;
+    const exp = encodeURIComponent(Object.keys(map).filter((k) => map[k]).join(","));
+    const ep = kind === "pnl" ? "/api/ca/pnl/excel" : "/api/ca/trial-balance/excel";
+    const fname =
+      kind === "pnl"
+        ? `Profit_and_Loss_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.xlsx`
+        : `Trial_Balance_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.xlsx`;
+    const a = document.createElement("a");
+    a.href = `${base}${ep}?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}&expanded=${exp}`;
+    a.download = fname;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
+  function collectGroups(nodes, acc = {}) {
+    for (const n of nodes || []) {
+      if (n.children && n.children.length) {
+        acc[n.name] = true;
+        collectGroups(n.children, acc);
+      }
+    }
+    return acc;
+  }
+
+  function renderAmtTree(nodes, expandedMap, toggleFn, depth = 0) {
+    return (nodes || []).map((node, i) => {
+      const hasKids = Array.isArray(node.children) && node.children.length > 0;
+      const isOpen = Boolean(expandedMap[node.name]);
+      return (
+        <div key={`${node.name}-${depth}-${i}`}>
+          <div
+            onClick={() => hasKids && toggleFn(node.name)}
+            style={{ paddingLeft: `${12 + depth * 16}px` }}
+            className={`flex justify-between pr-3 py-1.5 text-xs ${hasKids ? "cursor-pointer hover:bg-background/80" : ""} ${depth === 0 ? "font-semibold text-foreground bg-background/40" : "text-foreground/85"}`}
+          >
+            <span className="inline-flex items-center gap-1.5">
+              {hasKids ? (isOpen ? <ChevronDown className="h-3.5 w-3.5 text-accent" /> : <ChevronRight className="h-3.5 w-3.5 text-muted" />) : <span className="inline-block w-3.5" />}
+              <span>{node.name}</span>
+            </span>
+            <span className="font-mono">{node.amount ? formatINR(node.amount) : "-"}</span>
+          </div>
+          {hasKids && isOpen && <div className="divide-y divide-border/40">{renderAmtTree(node.children, expandedMap, toggleFn, depth + 1)}</div>}
+        </div>
+      );
+    });
+  }
+
+  function renderTbRows(nodes, depth = 0) {
+    const out = [];
+    for (let i = 0; i < (nodes || []).length; i += 1) {
+      const n = nodes[i];
+      const hasKids = Array.isArray(n.children) && n.children.length > 0;
+      const isOpen = Boolean(tbExpanded[n.name]);
+      out.push(
+        <tr
+          key={`${n.name}-${depth}-${i}`}
+          onClick={() => hasKids && setTbExpanded((p) => ({ ...p, [n.name]: !p[n.name] }))}
+          className={`${hasKids ? "cursor-pointer hover:bg-background/80" : ""} ${depth === 0 ? "font-semibold bg-background/30" : ""}`}
+        >
+          <td style={{ paddingLeft: `${12 + depth * 16}px` }} className="pr-3 py-1.5">
+            <span className="inline-flex items-center gap-1.5">
+              {hasKids ? (isOpen ? <ChevronDown className="h-3.5 w-3.5 text-accent" /> : <ChevronRight className="h-3.5 w-3.5 text-muted" />) : <span className="inline-block w-3.5" />}
+              <span>{n.name}</span>
+            </span>
+          </td>
+          <td className="px-3 py-1.5 text-right font-mono">{n.debit ? formatINR(n.debit) : "-"}</td>
+          <td className="px-3 py-1.5 text-right font-mono">{n.credit ? formatINR(n.credit) : "-"}</td>
+        </tr>
+      );
+      if (hasKids && isOpen) {
+        out.push(...renderTbRows(n.children, depth + 1));
+      }
+    }
+    return out;
   }
 
   function downloadGstJson() {
@@ -190,21 +271,25 @@ export default function CASuiteTab() {
           )}
           {/* Profit & Loss */}
           <div className="border border-border bg-surface p-5">
-            <h4 className="border-b border-border pb-2 font-mono text-xs font-semibold uppercase tracking-wider text-foreground">
-              Profit &amp; Loss A/c ({formatDateDMY(fromDate)} to {formatDateDMY(toDate)})
-            </h4>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
+              <h4 className="font-mono text-xs font-semibold uppercase tracking-wider text-foreground">
+                Profit &amp; Loss A/c ({formatDateDMY(fromDate)} to {formatDateDMY(toDate)})
+              </h4>
+              <div className="flex items-center gap-1.5">
+                <button type="button" onClick={() => setPnlExpanded({ ...collectGroups(pnl?.expenses_tree), ...collectGroups(pnl?.incomes_tree) })} className="border border-border bg-background px-2 py-0.5 font-mono text-[10px] hover:border-foreground">EXPAND ALL</button>
+                <button type="button" onClick={() => setPnlExpanded({})} className="border border-border bg-background px-2 py-0.5 font-mono text-[10px] hover:border-foreground">COLLAPSE</button>
+                <button type="button" onClick={() => downloadExpandedExcel("pnl")} className="inline-flex items-center gap-1 border border-border bg-background px-2.5 py-0.5 font-mono text-[10px] hover:border-foreground"><FileSpreadsheet className="h-3 w-3" /> EXCEL</button>
+              </div>
+            </div>
             <div className="mt-3 grid grid-cols-1 border border-border md:grid-cols-2">
               <div className="border-b border-border md:border-b-0 md:border-r">
                 <div className="flex justify-between bg-background px-3 py-2 font-mono text-[11px] font-semibold">
                   <span>Expenses / Debit</span><span>Amount (₹)</span>
                 </div>
                 <div className="divide-y divide-border/60">
-                  {(pnl?.expenses || []).map((r, i) => (
-                    <div key={i} className={`flex justify-between px-3 py-1.5 text-xs ${r.is_sub ? "pl-7 text-foreground/85" : "font-semibold text-foreground bg-background/40"}`}>
-                      <span>{r.name}</span><span className="font-mono">{r.amount ? formatINR(r.amount) : "-"}</span>
-                    </div>
-                  ))}
-                  {!(pnl?.expenses || []).length && <div className="p-4 text-center font-mono text-xs text-muted">No P&amp;L data loaded.</div>}
+                  {(pnl?.expenses_tree?.length ? pnl.expenses_tree : pnl?.expenses || []).length
+                    ? renderAmtTree(pnl?.expenses_tree?.length ? pnl.expenses_tree : pnl?.expenses, pnlExpanded, (n) => setPnlExpanded((p) => ({ ...p, [n]: !p[n] })))
+                    : <div className="p-4 text-center font-mono text-xs text-muted">No P&amp;L data loaded.</div>}
                 </div>
                 <div className="flex justify-between border-t border-foreground bg-background px-3 py-2 font-mono text-xs font-bold">
                   <span>TOTAL</span><span>{formatINR(pnl?.expenses_total || 0)}</span>
@@ -215,12 +300,9 @@ export default function CASuiteTab() {
                   <span>Incomes / Credit</span><span>Amount (₹)</span>
                 </div>
                 <div className="divide-y divide-border/60">
-                  {(pnl?.incomes || []).map((r, i) => (
-                    <div key={i} className={`flex justify-between px-3 py-1.5 text-xs ${r.is_sub ? "pl-7 text-foreground/85" : "font-semibold text-foreground bg-background/40"}`}>
-                      <span>{r.name}</span><span className="font-mono">{r.amount ? formatINR(r.amount) : "-"}</span>
-                    </div>
-                  ))}
-                  {!(pnl?.incomes || []).length && <div className="p-4 text-center font-mono text-xs text-muted">No P&amp;L data loaded.</div>}
+                  {(pnl?.incomes_tree?.length ? pnl.incomes_tree : pnl?.incomes || []).length
+                    ? renderAmtTree(pnl?.incomes_tree?.length ? pnl.incomes_tree : pnl?.incomes, pnlExpanded, (n) => setPnlExpanded((p) => ({ ...p, [n]: !p[n] })))
+                    : <div className="p-4 text-center font-mono text-xs text-muted">No P&amp;L data loaded.</div>}
                 </div>
                 <div className="flex justify-between border-t border-foreground bg-background px-3 py-2 font-mono text-xs font-bold">
                   <span>TOTAL</span><span>{formatINR(pnl?.incomes_total || 0)}</span>
@@ -231,9 +313,16 @@ export default function CASuiteTab() {
 
           {/* Trial Balance */}
           <div className="border border-border bg-surface p-5">
-            <h4 className="border-b border-border pb-2 font-mono text-xs font-semibold uppercase tracking-wider text-foreground">
-              Trial Balance ({tb?.rows?.length || 0} Groups)
-            </h4>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
+              <h4 className="font-mono text-xs font-semibold uppercase tracking-wider text-foreground">
+                Trial Balance ({(tb?.tree?.length || tb?.rows?.length || 0)} Groups)
+              </h4>
+              <div className="flex items-center gap-1.5">
+                <button type="button" onClick={() => setTbExpanded(collectGroups(tb?.tree))} className="border border-border bg-background px-2 py-0.5 font-mono text-[10px] hover:border-foreground">EXPAND ALL</button>
+                <button type="button" onClick={() => setTbExpanded({})} className="border border-border bg-background px-2 py-0.5 font-mono text-[10px] hover:border-foreground">COLLAPSE</button>
+                <button type="button" onClick={() => downloadExpandedExcel("tb")} className="inline-flex items-center gap-1 border border-border bg-background px-2.5 py-0.5 font-mono text-[10px] hover:border-foreground"><FileSpreadsheet className="h-3 w-3" /> EXCEL</button>
+              </div>
+            </div>
             <div className="mt-3 overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-border bg-background font-mono text-[10px] uppercase text-muted">
@@ -244,14 +333,9 @@ export default function CASuiteTab() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {(tb?.rows || []).map((r, i) => (
-                    <tr key={i}>
-                      <td className="px-3 py-1.5 font-medium">{r.name}</td>
-                      <td className="px-3 py-1.5 text-right font-mono">{r.debit ? formatINR(r.debit) : "-"}</td>
-                      <td className="px-3 py-1.5 text-right font-mono">{r.credit ? formatINR(r.credit) : "-"}</td>
-                    </tr>
-                  ))}
-                  {!(tb?.rows || []).length && (
+                  {(tb?.tree?.length ? tb.tree : tb?.rows || []).length ? (
+                    renderTbRows(tb?.tree?.length ? tb.tree : tb?.rows)
+                  ) : (
                     <tr><td colSpan={3} className="py-6 text-center font-mono text-muted">No Trial Balance loaded. Ensure Tally is online.</td></tr>
                   )}
                 </tbody>

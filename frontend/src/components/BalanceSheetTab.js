@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { FileSpreadsheet, Printer, RefreshCw, Scale } from "lucide-react";
+import { ChevronDown, ChevronRight, FileSpreadsheet, Printer, RefreshCw, Scale } from "lucide-react";
 import { apiFetch, API_BASE, formatDateDMY, formatINR } from "@/lib/api";
 import DateInput from "@/components/DateInput";
 
@@ -18,6 +18,49 @@ function buildDynamicFys(startYear = 2018) {
   return list;
 }
 
+function TreeNodeList({ nodes, expanded, onToggle, depth = 0 }) {
+  return (nodes || []).map((node, idx) => {
+    const hasChildren = Array.isArray(node.children) && node.children.length > 0;
+    const isOpen = Boolean(expanded[node.name]);
+    return (
+      <div key={`${node.name}-${depth}-${idx}`}>
+        <div
+          onClick={() => hasChildren && onToggle(node.name)}
+          style={{ paddingLeft: `${16 + depth * 18}px` }}
+          className={`flex items-center justify-between pr-4 py-2 text-xs ${
+            hasChildren ? "cursor-pointer hover:bg-background/80" : ""
+          } ${depth === 0 ? "font-semibold text-foreground bg-background/40" : "text-foreground/85"}`}
+        >
+          <span className="inline-flex items-center gap-1.5">
+            {hasChildren ? (
+              isOpen ? <ChevronDown className="h-3.5 w-3.5 text-accent" /> : <ChevronRight className="h-3.5 w-3.5 text-muted" />
+            ) : (
+              <span className="inline-block w-3.5" />
+            )}
+            <span>{node.name}</span>
+          </span>
+          <span className="font-mono">{node.amount ? formatINR(node.amount) : "-"}</span>
+        </div>
+        {hasChildren && isOpen && (
+          <div className="divide-y divide-border/40">
+            <TreeNodeList nodes={node.children} expanded={expanded} onToggle={onToggle} depth={depth + 1} />
+          </div>
+        )}
+      </div>
+    );
+  });
+}
+
+function collectGroupNames(nodes, acc = {}) {
+  for (const n of nodes || []) {
+    if (n.children && n.children.length) {
+      acc[n.name] = true;
+      collectGroupNames(n.children, acc);
+    }
+  }
+  return acc;
+}
+
 export default function BalanceSheetTab() {
   const defaultFys = buildDynamicFys();
   const [fys, setFys] = useState(defaultFys);
@@ -26,6 +69,7 @@ export default function BalanceSheetTab() {
   const [toDate, setToDate] = useState(defaultFys[0].to_date);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [expanded, setExpanded] = useState({});
 
   async function fetchSheet(f = fromDate, t = toDate) {
     setLoading(true);
@@ -38,7 +82,7 @@ export default function BalanceSheetTab() {
         setFys(res.available_fys);
       }
     } catch (e) {
-      setData({ error: e.message, liabilities: [], assets: [], liabilities_total: 0, assets_total: 0 });
+      setData({ error: e.message, liabilities: [], assets: [], liabilities_tree: [], assets_tree: [], liabilities_total: 0, assets_total: 0 });
     } finally {
       setLoading(false);
     }
@@ -58,19 +102,25 @@ export default function BalanceSheetTab() {
     }
   }
 
+  function toggleGroup(name) {
+    setExpanded((prev) => ({ ...prev, [name]: !prev[name] }));
+  }
+
   function handleDownloadExcel() {
     const base = API_BASE || "";
-    const url = `${base}/api/reports/balance-sheet/excel?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`;
+    const expList = Object.keys(expanded).filter((k) => expanded[k]);
+    const expParam = encodeURIComponent(expList.join(","));
+    const url = `${base}/api/reports/balance-sheet/excel?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}&expanded=${expParam}`;
     const a = document.createElement("a");
     a.href = url;
-    a.download = `Balance_Sheet_${fromDate}_to_${toDate}.xlsx`;
+    a.download = `Balance_Sheet_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.xlsx`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
   }
 
-  const liabilities = data?.liabilities || [];
-  const assets = data?.assets || [];
+  const liabilitiesTree = data?.liabilities_tree?.length ? data.liabilities_tree : (data?.liabilities || []);
+  const assetsTree = data?.assets_tree?.length ? data.assets_tree : (data?.assets || []);
 
   return (
     <div className="space-y-6">
@@ -131,6 +181,7 @@ export default function BalanceSheetTab() {
             <button
               type="button"
               onClick={handleDownloadExcel}
+              title="Downloads currently expanded/collapsed view directly to Downloads"
               className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-2 font-mono text-xs text-foreground hover:border-foreground"
             >
               <FileSpreadsheet className="h-3.5 w-3.5" /> EXCEL
@@ -141,6 +192,26 @@ export default function BalanceSheetTab() {
               className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-2 font-mono text-xs text-foreground hover:border-foreground"
             >
               <Printer className="h-3.5 w-3.5" /> PRINT / PDF
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-muted">
+          <span>Click any group (e.g. Capital Account, Fixed Assets) to expand/collapse ledgers. Excel exports your exact expanded view.</span>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setExpanded({ ...collectGroupNames(liabilitiesTree), ...collectGroupNames(assetsTree) })}
+              className="border border-border bg-background px-2 py-0.5 text-[10px] text-foreground hover:border-foreground"
+            >
+              EXPAND ALL
+            </button>
+            <button
+              type="button"
+              onClick={() => setExpanded({})}
+              className="border border-border bg-background px-2 py-0.5 text-[10px] text-foreground hover:border-foreground"
+            >
+              COLLAPSE ALL
             </button>
           </div>
         </div>
@@ -180,18 +251,9 @@ export default function BalanceSheetTab() {
               <span>Amount (₹)</span>
             </div>
             <div className="divide-y divide-border/60">
-              {liabilities.map((row, idx) => (
-                <div
-                  key={`${row.name}-${idx}`}
-                  className={`flex justify-between px-4 py-2 text-xs ${
-                    row.is_sub ? "pl-8 text-foreground/85" : "font-semibold text-foreground bg-background/40"
-                  }`}
-                >
-                  <span>{row.name}</span>
-                  <span className="font-mono">{row.amount ? formatINR(row.amount) : "-"}</span>
-                </div>
-              ))}
-              {!liabilities.length && (
+              {liabilitiesTree.length ? (
+                <TreeNodeList nodes={liabilitiesTree} expanded={expanded} onToggle={toggleGroup} />
+              ) : (
                 <div className="px-4 py-6 text-center font-mono text-xs text-muted">
                   No liabilities fetched yet. Ensure Tally is online and click FETCH.
                 </div>
@@ -210,18 +272,9 @@ export default function BalanceSheetTab() {
               <span>Amount (₹)</span>
             </div>
             <div className="divide-y divide-border/60">
-              {assets.map((row, idx) => (
-                <div
-                  key={`${row.name}-${idx}`}
-                  className={`flex justify-between px-4 py-2 text-xs ${
-                    row.is_sub ? "pl-8 text-foreground/85" : "font-semibold text-foreground bg-background/40"
-                  }`}
-                >
-                  <span>{row.name}</span>
-                  <span className="font-mono">{row.amount ? formatINR(row.amount) : "-"}</span>
-                </div>
-              ))}
-              {!assets.length && (
+              {assetsTree.length ? (
+                <TreeNodeList nodes={assetsTree} expanded={expanded} onToggle={toggleGroup} />
+              ) : (
                 <div className="px-4 py-6 text-center font-mono text-xs text-muted">
                   No assets fetched yet. Ensure Tally is online and click FETCH.
                 </div>

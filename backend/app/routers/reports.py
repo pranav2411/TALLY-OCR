@@ -1088,8 +1088,22 @@ def get_balance_sheet(from_date: Optional[str] = None, to_date: Optional[str] = 
         }
 
 
+def _flatten_bs_tree(nodes: list, expanded_set: set, expand_all: bool, depth: int = 0) -> list:
+    rows = []
+    for n in nodes or []:
+        rows.append({"name": ("   " * depth) + n["name"], "amount": n["amount"], "is_sub": depth > 0})
+        children = n.get("children") or []
+        if children and (expand_all or n["name"] in expanded_set):
+            rows.extend(_flatten_bs_tree(children, expanded_set, expand_all, depth + 1))
+    return rows
+
+
 @router.get("/balance-sheet/excel")
-def export_balance_sheet_excel(from_date: Optional[str] = None, to_date: Optional[str] = None):
+def export_balance_sheet_excel(
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    expanded: Optional[str] = None,
+):
     import openpyxl
     from openpyxl.styles import Font, PatternFill
 
@@ -1107,15 +1121,22 @@ def export_balance_sheet_excel(from_date: Optional[str] = None, to_date: Optiona
         cell.font = bold_font
         cell.fill = header_fill
 
-    liabs = data.get("liabilities") or []
-    assets = data.get("assets") or []
+    expand_all = (expanded or "").strip() == "__ALL__"
+    exp_set = {x.strip() for x in (expanded or "").split(",") if x.strip()}
+    if data.get("liabilities_tree") or data.get("assets_tree"):
+        liabs = _flatten_bs_tree(data.get("liabilities_tree") or [], exp_set, expand_all)
+        assets = _flatten_bs_tree(data.get("assets_tree") or [], exp_set, expand_all)
+    else:
+        liabs = data.get("liabilities") or []
+        assets = data.get("assets") or []
+
     max_len = max(len(liabs), len(assets))
     for i in range(max_len):
         l_row = liabs[i] if i < len(liabs) else None
         a_row = assets[i] if i < len(assets) else None
-        l_name = (("   " + l_row["name"]) if l_row["is_sub"] else l_row["name"]) if l_row else ""
+        l_name = l_row["name"] if l_row else ""
         l_amt = l_row["amount"] if l_row else ""
-        a_name = (("   " + a_row["name"]) if a_row["is_sub"] else a_row["name"]) if a_row else ""
+        a_name = a_row["name"] if a_row else ""
         a_amt = a_row["amount"] if a_row else ""
         ws.append([l_name, l_amt, a_name, a_amt])
 

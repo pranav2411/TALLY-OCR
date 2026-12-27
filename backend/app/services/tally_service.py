@@ -2723,12 +2723,17 @@ def fetch_tally_balance_sheet(from_date: str = "", to_date: str = "") -> dict:
             else:
                 assets.append(pnl_row)
 
-    liab_total = round(sum(r["amount"] for r in liabilities if not r["is_sub"]), 2)
-    asset_total = round(sum(r["amount"] for r in assets if not r["is_sub"]), 2)
-    if liab_total == 0 and liabilities:
-        liab_total = round(sum(r["amount"] for r in liabilities), 2)
-    if asset_total == 0 and assets:
-        asset_total = round(sum(r["amount"] for r in assets), 2)
+    trees = _build_tally_account_trees(f_date, t_date)
+    if trees["liabilities_tree"] or trees["assets_tree"]:
+        liab_total = trees["liabilities_total"]
+        asset_total = trees["assets_total"]
+    else:
+        liab_total = round(sum(r["amount"] for r in liabilities if not r["is_sub"]), 2)
+        asset_total = round(sum(r["amount"] for r in assets if not r["is_sub"]), 2)
+        if liab_total == 0 and liabilities:
+            liab_total = round(sum(r["amount"] for r in liabilities), 2)
+        if asset_total == 0 and assets:
+            asset_total = round(sum(r["amount"] for r in assets), 2)
 
     return {
         "company": company_name,
@@ -2736,6 +2741,8 @@ def fetch_tally_balance_sheet(from_date: str = "", to_date: str = "") -> dict:
         "to_date": t_date,
         "liabilities": liabilities,
         "assets": assets,
+        "liabilities_tree": trees["liabilities_tree"],
+        "assets_tree": trees["assets_tree"],
         "liabilities_total": liab_total,
         "assets_total": asset_total,
         "available_fys": get_available_fys(),
@@ -2862,6 +2869,166 @@ def _fetch_tally_group_balances(from_date: str, to_date: str) -> List[dict]:
     return out
 
 
+def _fetch_tally_ledger_balances(from_date: str, to_date: str) -> List[dict]:
+    _, company_name, _, _ = get_runtime_tally_config()
+    _, _, sv_dates = _tally_date_vars(from_date, to_date)
+    xml_req = f"""<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Collection</TYPE>
+    <ID>LedgerBalances</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      <STATICVARIABLES>
+        <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+        <SVCURRENTCOMPANY>{xml_escape(company_name)}</SVCURRENTCOMPANY>
+        {sv_dates}
+      </STATICVARIABLES>
+      <TDL>
+        <TDLMESSAGE>
+          <COLLECTION NAME="LedgerBalances" ISINITIALIZE="Yes">
+            <TYPE>Ledger</TYPE>
+            <FETCH>Name, Parent, ClosingBalance</FETCH>
+          </COLLECTION>
+        </TDLMESSAGE>
+      </TDL>
+    </DESC>
+  </BODY>
+</ENVELOPE>"""
+    raw = send_tally_request(xml_req, timeout=25)
+    out = []
+    for m in re.finditer(r'<LEDGER\b[^>]*NAME="([^"]+)"[^>]*>(.*?)</LEDGER>', raw, re.DOTALL):
+        name = clean_xml_text(m.group(1)).strip()
+        body = m.group(2)
+        if not name:
+            continue
+        p_m = re.search(r"<PARENT\b[^>]*>(.*?)</PARENT>", body, re.DOTALL)
+        cb_m = re.search(r"<CLOSINGBALANCE\b[^>]*>(.*?)</CLOSINGBALANCE>", body, re.DOTALL)
+        parent = (clean_xml_text(p_m.group(1)).replace("&#4;", "").strip()) if p_m else ""
+        raw_cb = clean_xml_text(cb_m.group(1)).replace(",", "") if cb_m else "0"
+        num_m = re.search(r"([-+]?\d*\.?\d+)", raw_cb)
+        signed = float(num_m.group(1)) if num_m else 0.0
+        if abs(signed) < 0.01:
+            continue
+        out.append({
+            "name": name,
+            "parent": parent,
+            "signed_balance": round(signed, 2),
+            "amount": round(abs(signed), 2),
+            "is_ledger": True,
+        })
+    return out
+
+
+def _build_tally_account_trees(from_date: str, to_date: str) -> dict:
+    try:
+        groups = _fetch_tally_group_balances(from_date, to_date)
+        ledgers = _fetch_tally_ledger_balances(from_date, to_date)
+    except Exception:
+        return {
+            "liabilities_tree": [],
+            "assets_tree": [],
+            "liabilities_total": 0.0,
+            "assets_total": 0.0,
+            "expenses_tree": [],
+            "incomes_tree": [],
+            "tb_tree": [],
+        }
+
+    children_by_parent = {}
+    for g in groups:
+        if g["amount"] == 0:
+            continue
+        pkey = (g["parent"] or "Primary").strip().lower()
+        children_by_parent.setdefault(pkey, []).append({
+            "name": g["name"],
+            "amount": g["amount"],
+            "signed_balance": g["signed_balance"],
+            "debit": g["amount"] if g["signed_balance"] < 0 else 0.0,
+            "credit": g["amount"] if g["signed_balance"] > 0 else 0.0,
+            "is_revenue": g["is_revenue"],
+            "is_top_level": g["is_top_level"],
+            "is_ledger": False,
+        })
+
+    ledgers_by_parent = {}
+    for l in ledgers:
+        pkey = (l["parent"] or "").strip().lower()
+        ledgers_by_parent.setdefault(pkey, []).append({
+            "name": l["name"],
+            "amount": l["amount"],
+            "signed_balance": l["signed_balance"],
+            "debit": l["amount"] if l["signed_balance"] < 0 else 0.0,
+            "credit": l["amount"] if l["signed_balance"] > 0 else 0.0,
+            "is_ledger": True,
+            "children": [],
+        })
+
+    def _attach_children(node: dict, depth: int = 0) -> dict:
+        if depth > 6:
+            return {**node, "children": []}
+        key = node["name"].strip().lower()
+        sub_grps = [_attach_children(c, depth + 1) for c in children_by_parent.get(key, [])]
+        sub_leds = ledgers_by_parent.get(key, [])
+        return {**node, "children": sub_grps + sub_leds}
+
+    LIAB_PRIMARIES = {"capital account", "loans (liability)", "current liabilities", "branch / divisions", "suspense a/c"}
+    ASSET_PRIMARIES = {"fixed assets", "investments", "current assets", "misc. expenses (asset)"}
+    EXPENSE_PRIMARIES = {"purchase accounts", "direct expenses", "indirect expenses"}
+    INCOME_PRIMARIES = {"sales accounts", "direct incomes", "indirect incomes"}
+
+    top_groups = [_attach_children(g) for g in children_by_parent.get("primary", [])]
+
+    liabilities_tree = []
+    assets_tree = []
+    expenses_tree = []
+    incomes_tree = []
+    rev_net = 0.0
+
+    for node in top_groups:
+        low = node["name"].strip().lower()
+        if node.get("is_revenue") or low in EXPENSE_PRIMARIES or low in INCOME_PRIMARIES:
+            rev_net += node["signed_balance"]
+            if low in EXPENSE_PRIMARIES or (low not in INCOME_PRIMARIES and node["signed_balance"] < 0):
+                expenses_tree.append(node)
+            else:
+                incomes_tree.append(node)
+        else:
+            if low in LIAB_PRIMARIES or (low not in ASSET_PRIMARIES and node["signed_balance"] >= 0):
+                liabilities_tree.append(node)
+            else:
+                assets_tree.append(node)
+
+    if abs(rev_net) > 0.01:
+        pnl_node = {
+            "name": "Profit & Loss A/c",
+            "amount": round(abs(rev_net), 2),
+            "signed_balance": round(rev_net, 2),
+            "debit": round(abs(rev_net), 2) if rev_net < 0 else 0.0,
+            "credit": round(abs(rev_net), 2) if rev_net >= 0 else 0.0,
+            "is_ledger": False,
+            "children": [],
+        }
+        if rev_net >= 0:
+            liabilities_tree.append(pnl_node)
+        else:
+            assets_tree.append(pnl_node)
+
+    liab_total = round(sum(n["amount"] for n in liabilities_tree), 2)
+    asset_total = round(sum(n["amount"] for n in assets_tree), 2)
+    return {
+        "liabilities_tree": liabilities_tree,
+        "assets_tree": assets_tree,
+        "liabilities_total": liab_total,
+        "assets_total": asset_total,
+        "expenses_tree": expenses_tree,
+        "incomes_tree": incomes_tree,
+        "tb_tree": top_groups,
+    }
+
+
 def fetch_tally_pnl(from_date: str = "", to_date: str = "") -> dict:
     _, company_name, _, _ = get_runtime_tally_config()
     f_date, t_date, sv_dates = _tally_date_vars(from_date, to_date)
@@ -2947,12 +3114,15 @@ def fetch_tally_pnl(from_date: str = "", to_date: str = "") -> dict:
         exp_total = round(sum(r["amount"] for r in expenses), 2)
     if inc_total == 0 and incomes:
         inc_total = round(sum(r["amount"] for r in incomes), 2)
+    trees = _build_tally_account_trees(f_date, t_date)
     return {
         "company": company_name,
         "from_date": f_date,
         "to_date": t_date,
         "expenses": expenses,
         "incomes": incomes,
+        "expenses_tree": trees["expenses_tree"],
+        "incomes_tree": trees["incomes_tree"],
         "expenses_total": exp_total,
         "incomes_total": inc_total,
         "available_fys": get_available_fys(),
@@ -3014,11 +3184,13 @@ def fetch_tally_trial_balance(from_date: str = "", to_date: str = "") -> dict:
                 total_cr = round(total_cr + cr, 2)
             rows.append({"name": g["name"], "debit": dr, "credit": cr, "is_sub": not g["is_top_level"]})
 
+    trees = _build_tally_account_trees(f_date, t_date)
     return {
         "company": company_name,
         "from_date": f_date,
         "to_date": t_date,
         "rows": rows,
+        "tree": trees["tb_tree"],
         "total_debit": total_dr,
         "total_credit": total_cr,
         "available_fys": get_available_fys(),

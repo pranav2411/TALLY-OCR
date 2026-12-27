@@ -103,11 +103,132 @@ def get_trial_balance(from_date: Optional[str] = None, to_date: Optional[str] = 
             "from_date": from_date or "",
             "to_date": to_date or "",
             "rows": [],
+            "tree": [],
             "total_debit": 0.0,
             "total_credit": 0.0,
             "available_fys": get_available_fys(),
             "error": str(e),
         }
+
+
+def _flatten_ca_tree(nodes: list, expanded_set: set, expand_all: bool, depth: int = 0) -> list:
+    out = []
+    for n in nodes or []:
+        out.append({
+            "name": ("   " * depth) + n["name"],
+            "amount": n.get("amount", 0),
+            "debit": n.get("debit", 0),
+            "credit": n.get("credit", 0),
+            "is_sub": depth > 0,
+        })
+        children = n.get("children") or []
+        if children and (expand_all or n["name"] in expanded_set):
+            out.extend(_flatten_ca_tree(children, expanded_set, expand_all, depth + 1))
+    return out
+
+
+@router.get("/pnl/excel")
+def export_pnl_excel(
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    expanded: Optional[str] = None,
+):
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill
+
+    data = fetch_tally_pnl(from_date=from_date or "", to_date=to_date or "")
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Profit & Loss"
+    bold_font = Font(bold=True)
+    header_fill = PatternFill(start_color="F3F4F6", end_color="F3F4F6", fill_type="solid")
+
+    ws.append(["Company", data.get("company") or "", "Period", f"{_dmy(data.get('from_date'))} to {_dmy(data.get('to_date'))}"])
+    ws.append([])
+    ws.append(["Expenses / Debit", "Amount (INR)", "Incomes / Credit", "Amount (INR)"])
+    for c in ws[3]:
+        c.font = bold_font
+        c.fill = header_fill
+
+    expand_all = (expanded or "").strip() == "__ALL__"
+    exp_set = {x.strip() for x in (expanded or "").split(",") if x.strip()}
+    if data.get("expenses_tree") or data.get("incomes_tree"):
+        exps = _flatten_ca_tree(data.get("expenses_tree") or [], exp_set, expand_all)
+        incs = _flatten_ca_tree(data.get("incomes_tree") or [], exp_set, expand_all)
+    else:
+        exps = data.get("expenses") or []
+        incs = data.get("incomes") or []
+
+    for i in range(max(len(exps), len(incs))):
+        e = exps[i] if i < len(exps) else None
+        inc = incs[i] if i < len(incs) else None
+        ws.append([e["name"] if e else "", e["amount"] if e else "", inc["name"] if inc else "", inc["amount"] if inc else ""])
+    ws.append(["TOTAL", data.get("expenses_total", 0), "TOTAL", data.get("incomes_total", 0)])
+    for c in ws[ws.max_row]:
+        c.font = bold_font
+
+    for col in ws.columns:
+        mw = max((len(str(c.value or "")) for c in col), default=12)
+        ws.column_dimensions[col[0].column_letter].width = min(max(mw + 3, 14), 44)
+
+    out = io.BytesIO()
+    wb.save(out)
+    filename = f"Profit_and_Loss_{_dmy(data.get('from_date'))}_to_{_dmy(data.get('to_date'))}.xlsx"
+    return Response(
+        content=out.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/trial-balance/excel")
+def export_trial_balance_excel(
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    expanded: Optional[str] = None,
+):
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill
+
+    data = fetch_tally_trial_balance(from_date=from_date or "", to_date=to_date or "")
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Trial Balance"
+    bold_font = Font(bold=True)
+    header_fill = PatternFill(start_color="F3F4F6", end_color="F3F4F6", fill_type="solid")
+
+    ws.append(["Company", data.get("company") or "", "Period", f"{_dmy(data.get('from_date'))} to {_dmy(data.get('to_date'))}"])
+    ws.append([])
+    ws.append(["Particulars", "Closing Debit (INR)", "Closing Credit (INR)"])
+    for c in ws[3]:
+        c.font = bold_font
+        c.fill = header_fill
+
+    expand_all = (expanded or "").strip() == "__ALL__"
+    exp_set = {x.strip() for x in (expanded or "").split(",") if x.strip()}
+    if data.get("tree"):
+        rows = _flatten_ca_tree(data.get("tree") or [], exp_set, expand_all)
+    else:
+        rows = data.get("rows") or []
+
+    for r in rows:
+        ws.append([r["name"], r.get("debit") or 0, r.get("credit") or 0])
+    ws.append(["TOTAL", data.get("total_debit", 0), data.get("total_credit", 0)])
+    for c in ws[ws.max_row]:
+        c.font = bold_font
+
+    for col in ws.columns:
+        mw = max((len(str(c.value or "")) for c in col), default=12)
+        ws.column_dimensions[col[0].column_letter].width = min(max(mw + 3, 14), 44)
+
+    out = io.BytesIO()
+    wb.save(out)
+    filename = f"Trial_Balance_{_dmy(data.get('from_date'))}_to_{_dmy(data.get('to_date'))}.xlsx"
+    return Response(
+        content=out.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 def _compute_gst_return_data(db: Session, from_date: str, to_date: str) -> dict:

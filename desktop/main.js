@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, shell, Menu } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, shell, Menu, session } = require("electron");
 const { execFileSync, spawn } = require("child_process");
 const fs = require("fs");
 const http = require("http");
@@ -323,6 +323,22 @@ if (!gotLock) {
   });
 
   app.whenReady().then(() => {
+    session.defaultSession.on("will-download", (_event, item) => {
+      try {
+        const downloadsDir = app.getPath("downloads");
+        const rawName = item.getFilename() || `Tally_Live_ERP_${Date.now()}.xlsx`;
+        const parsed = path.parse(rawName);
+        let savePath = path.join(downloadsDir, rawName);
+        let counter = 1;
+        while (fs.existsSync(savePath)) {
+          savePath = path.join(downloadsDir, `${parsed.name} (${counter})${parsed.ext}`);
+          counter += 1;
+        }
+        item.setSavePath(savePath);
+      } catch {
+        // fallback to default Electron download behavior
+      }
+    });
     ipcMain.handle("check-for-updates", () => checkForAutoUpdate(true));
     createWindow();
   });
