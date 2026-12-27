@@ -39,6 +39,42 @@ export function formatDateDMY(val) {
 }
 
 
-export function downloadModuleExcel(moduleName) {
-  window.open(`${API_BASE}/api/reports/export/${encodeURIComponent(moduleName)}`, "_blank");
+export async function triggerFileDownload(pathOrUrl, fallbackFilename = "export.xlsx") {
+  const url = pathOrUrl.startsWith("http") ? pathOrUrl : `${API_BASE}${pathOrUrl}`;
+  const res = await fetch(url);
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let msg = `Download failed (${res.status})`;
+    try {
+      const parsed = JSON.parse(text);
+      msg = parsed?.detail || parsed?.message || msg;
+    } catch {
+      if (text) msg = text.slice(0, 200);
+    }
+    throw new Error(msg);
+  }
+  const blob = await res.blob();
+  const cd = res.headers.get("content-disposition") || "";
+  const match = cd.match(/filename\*?=(?:UTF-8'')?["']?([^"';]+)["']?/i);
+  const filename = match ? decodeURIComponent(match[1].trim()) : fallbackFilename;
+  const blobUrl = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = blobUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
+  return filename;
+}
+
+export async function downloadModuleExcel(moduleName) {
+  try {
+    await triggerFileDownload(
+      `/api/reports/export/${encodeURIComponent(moduleName)}`,
+      `${moduleName}.xlsx`
+    );
+  } catch (err) {
+    alert(err?.message || "Excel download failed");
+  }
 }

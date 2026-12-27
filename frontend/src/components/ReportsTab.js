@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Download, FileSpreadsheet, FileUp, RefreshCw } from "lucide-react";
-import { apiFetch, formatDateDMY, formatINR } from "@/lib/api";
+import { apiFetch, formatDateDMY, formatINR, triggerFileDownload } from "@/lib/api";
 import SearchableInput from "@/components/SearchableInput";
 import DateInput from "@/components/DateInput";
 
@@ -152,28 +152,37 @@ export default function ReportsTab() {
     loadReport(f, t);
   }
 
-  function handleDownloadPdf() {
-    const base = process.env.NEXT_PUBLIC_API_URL || "";
-    window.open(
-      `${base}/api/reports/pdf?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`,
-      "_blank"
-    );
+  async function handleDownloadPdf() {
+    try {
+      await triggerFileDownload(
+        `/api/reports/pdf?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`,
+        `Summary_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.pdf`
+      );
+    } catch (err) {
+      alert(err.message);
+    }
   }
 
-  function handleDownloadExcel() {
-    const base = process.env.NEXT_PUBLIC_API_URL || "";
-    window.open(
-      `${base}/api/reports/excel?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`,
-      "_blank"
-    );
+  async function handleDownloadExcel() {
+    try {
+      await triggerFileDownload(
+        `/api/reports/excel?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`,
+        `Summary_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.xlsx`
+      );
+    } catch (err) {
+      alert(err.message);
+    }
   }
 
-  function handleDownloadGstr1() {
-    const base = process.env.NEXT_PUBLIC_API_URL || "";
-    window.open(
-      `${base}/api/reports/gstr1?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`,
-      "_blank"
-    );
+  async function handleDownloadGstr1() {
+    try {
+      await triggerFileDownload(
+        `/api/reports/gstr1?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`,
+        `GSTR1_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.json`
+      );
+    } catch (err) {
+      alert(err.message);
+    }
   }
 
   async function handleGstr2bUpload(e) {

@@ -326,7 +326,8 @@ if (!gotLock) {
     session.defaultSession.on("will-download", (_event, item) => {
       try {
         const downloadsDir = app.getPath("downloads");
-        const rawName = item.getFilename() || `Tally_Live_ERP_${Date.now()}.xlsx`;
+        fs.mkdirSync(downloadsDir, { recursive: true });
+        const rawName = (item.getFilename() || `Tally_Live_ERP_${Date.now()}.xlsx`).replace(/[<>:"/\\|?*\x00-\x1f]/g, "_");
         const parsed = path.parse(rawName);
         let savePath = path.join(downloadsDir, rawName);
         let counter = 1;

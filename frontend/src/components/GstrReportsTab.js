@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { CheckSquare, Download, FileSpreadsheet, FileArchive, RefreshCw, Square, Upload } from "lucide-react";
-import { API_BASE, apiFetch, formatDateDMY, formatINR } from "@/lib/api";
+import { API_BASE, apiFetch, formatDateDMY, formatINR, triggerFileDownload } from "@/lib/api";
 import DateInput from "@/components/DateInput";
 import { StatementSkeleton } from "@/components/Skeleton";
 import { useUiDialog } from "@/components/UiDialogProvider";
@@ -105,20 +105,28 @@ export default function GstrReportsTab() {
     setSelectedReports(updated);
   }
 
-  function downloadSingle(reportKey, fmt) {
+  async function downloadSingle(reportKey, fmt) {
     const qs = `report=${encodeURIComponent(reportKey)}&format=${encodeURIComponent(fmt)}&from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`;
-    window.open(`${API_BASE}/api/ca/gstr/download?${qs}`, "_blank");
-    showToast(`Downloading ${reportKey.toUpperCase()} (${fmt.toUpperCase()}) to Downloads`);
+    try {
+      await triggerFileDownload(`/api/ca/gstr/download?${qs}`, `${reportKey}.${fmt}`);
+      showToast(`Saved ${reportKey.toUpperCase()} (${fmt.toUpperCase()}) to Downloads`);
+    } catch (err) {
+      showAlert("Download Failed", err.message);
+    }
   }
 
-  function downloadBundle() {
+  async function downloadBundle() {
     if (chosenKeys.length === 0) {
       showAlert("No Reports Selected", "Please select at least one GSTR report to download.");
       return;
     }
     const qs = `reports=${encodeURIComponent(chosenKeys.join(","))}&format=${encodeURIComponent(bundleFormat)}&from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`;
-    window.open(`${API_BASE}/api/ca/gstr/bundle?${qs}`, "_blank");
-    showToast(`Downloading ${chosenKeys.length} GSTR report(s) (.zip) to Downloads`);
+    try {
+      await triggerFileDownload(`/api/ca/gstr/bundle?${qs}`, "GSTR_Reports_Pack.zip");
+      showToast(`Saved ${chosenKeys.length} GSTR report(s) (.zip) to Downloads`);
+    } catch (err) {
+      showAlert("Download Failed", err.message);
+    }
   }
 
   async function handlePortalGstr2bUpload(e) {
