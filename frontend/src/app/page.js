@@ -54,6 +54,28 @@ const NAV_ITEMS = [
   { id: "ca_suite", label: "CA & Audit Suite", icon: Landmark },
 ];
 
+const SHORTCUTS = [
+  { keys: "Alt + 1", label: "Overview", tab: "dashboard" },
+  { keys: "Alt + 2", label: "Purchase Orders", tab: "po" },
+  { keys: "Alt + 3", label: "Purchase Invoices", tab: "purchase_invoices" },
+  { keys: "Alt + 4", label: "Sales Orders", tab: "so" },
+  { keys: "Alt + 5", label: "Sales Invoices", tab: "si" },
+  { keys: "Alt + 6", label: "Proforma Invoices", tab: "pi" },
+  { keys: "Alt + 7", label: "Stock", tab: "stock" },
+  { keys: "Alt + 8", label: "BOM & Costing", tab: "bom" },
+  { keys: "Alt + 9", label: "OCR Invoice -> Tally", tab: "ocr" },
+  { keys: "Alt + V", label: "Vendors & Customers", tab: "vendors" },
+  { keys: "Alt + M", label: "Payments & Dues", tab: "payments" },
+  { keys: "Alt + R", label: "Reports & Statements", tab: "reports" },
+  { keys: "Alt + B", label: "Balance Sheet", tab: "balance_sheet" },
+  { keys: "Alt + C", label: "CA & Audit Suite", tab: "ca_suite" },
+  { keys: "Alt + S", label: "Sync Stock & BOMs", action: "sync" },
+  { keys: "Alt + U", label: "Open Tally URL / Settings", action: "settings" },
+  { keys: "Ctrl + P", label: "Print Current View / PDF", action: "noop" },
+  { keys: "F5 / Ctrl + R", label: "Reload App", action: "noop" },
+  { keys: "Esc", label: "Close Settings Modal", action: "close" },
+];
+
 export default function HomePage() {
   const { showAlert } = useUiDialog();
   const [activeTab, setActiveTab] = useState("dashboard");
@@ -132,6 +154,48 @@ export default function HomePage() {
     }, 25000);
     return () => clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === "Escape" && settingsOpen) {
+        setSettingsOpen(false);
+        return;
+      }
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      const k = e.key.toLowerCase();
+      const keyMap = {
+        "1": "dashboard",
+        "2": "po",
+        "3": "purchase_invoices",
+        "4": "so",
+        "5": "si",
+        "6": "pi",
+        "7": "stock",
+        "8": "bom",
+        "9": "ocr",
+        v: "vendors",
+        m: "payments",
+        r: "reports",
+        b: "balance_sheet",
+        c: "ca_suite",
+      };
+      if (keyMap[k]) {
+        const target = keyMap[k];
+        if (target === "dashboard" || enabledTabs[target] !== false) {
+          e.preventDefault();
+          setActiveTab(target);
+        }
+      } else if (k === "s") {
+        e.preventDefault();
+        handleQuickSyncAll();
+      } else if (k === "u") {
+        e.preventDefault();
+        setSettingsOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [settingsOpen, enabledTabs]);
 
   useEffect(() => {
     if (!autoSyncEnabled || !tallyStatus.connected) return;
@@ -421,6 +485,46 @@ export default function HomePage() {
                   </button>
                 </div>
               ) : null}
+            </div>
+
+            {/* Keyboard Shortcuts + What This App Can Do */}
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <div className="border border-border bg-surface p-5">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-accent">Fast Navigation</div>
+                <h3 className="mt-1 text-sm font-semibold text-foreground">Keyboard Shortcuts (Work Like Tally)</h3>
+                <div className="mt-3 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {SHORTCUTS.map((sc) => (
+                    <button
+                      key={sc.keys}
+                      type="button"
+                      onClick={() => {
+                        if (sc.tab && (sc.tab === "dashboard" || enabledTabs[sc.tab] !== false)) setActiveTab(sc.tab);
+                        else if (sc.action === "sync") handleQuickSyncAll();
+                        else if (sc.action === "settings") setSettingsOpen(true);
+                      }}
+                      className="flex items-center justify-between border border-border/70 bg-background/60 px-2.5 py-1.5 text-left text-xs hover:border-foreground"
+                    >
+                      <span className="text-foreground">{sc.label}</span>
+                      <kbd className="border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-accent">
+                        {sc.keys}
+                      </kbd>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="border border-border bg-surface p-5">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-accent">Capabilities</div>
+                <h3 className="mt-1 text-sm font-semibold text-foreground">What Tally Live ERP Can Do</h3>
+                <ul className="mt-3 space-y-2 text-xs text-muted">
+                  <li><strong className="text-foreground">Live Tally Sync &amp; Auto-Launch:</strong> Auto-start TallyPrime, switch open companies, and auto-sync masters &amp; vouchers on schedule.</li>
+                  <li><strong className="text-foreground">Orders, Billing &amp; 1-Click Share:</strong> Create, edit, and push PO, SO, PI, and Sales Invoices to Tally; share Tally-format PDF bills via WhatsApp or Email.</li>
+                  <li><strong className="text-foreground">AI OCR Bill Scanning:</strong> Scan supplier invoices (PDF/image), match against POs, auto-calculate GST, and post Purchase Vouchers to Tally.</li>
+                  <li><strong className="text-foreground">Stock, BOM &amp; Manufacturing Costing:</strong> Track live closing stock, low-stock alerts, raw material BOMs, and post Manufacturing Stock Journals.</li>
+                  <li><strong className="text-foreground">Payments &amp; Dues:</strong> Track live Receivables/Payables and record Payment/Receipt vouchers directly into Tally.</li>
+                  <li><strong className="text-foreground">CA &amp; Audit Suite:</strong> Expandable Balance Sheet, Profit &amp; Loss, and Trial Balance with expanded-only Excel export, GSTR-1/3B/2B, TDS alerts, Bank Reconciliation (BRS), and 1-Click CA Audit Pack — all auto-saved to Downloads.</li>
+                </ul>
+              </div>
             </div>
           </div>
         </div>
