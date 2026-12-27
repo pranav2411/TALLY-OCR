@@ -162,8 +162,11 @@ def send_tally_request(xml_content: str, timeout: int = 20, custom_url: Optional
         method="POST",
     )
     with _tally_lock:
-        with urllib.request.urlopen(req, timeout=timeout) as response:
-            return response.read().decode("utf-8", errors="ignore")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as response:
+                return response.read().decode("utf-8", errors="ignore")
+        finally:
+            time.sleep(0.05)
 
 
 def get_tally_status(custom_url: Optional[str] = None, custom_company: Optional[str] = None) -> dict:
@@ -2605,136 +2608,10 @@ def get_available_fys(start_year: int = 2018) -> List[dict]:
 
 def fetch_tally_balance_sheet(from_date: str = "", to_date: str = "") -> dict:
     _, company_name, _, _ = get_runtime_tally_config()
-    cur_fy_start = _current_indian_fy_start_year()
-    f_date = (from_date or f"{cur_fy_start}-04-01").strip()
-    t_date = (to_date or f"{cur_fy_start + 1}-03-31").strip()
-
-    def _to_tally(d: str) -> str:
-        try:
-            return datetime.strptime(d[:10], "%Y-%m-%d").strftime("%Y%m%d")
-        except Exception:
-            return ""
-
-    f_tally = _to_tally(f_date)
-    t_tally = _to_tally(t_date)
-    sv_dates = ""
-    if f_tally:
-        sv_dates += f"<SVFROMDATE>{f_tally}</SVFROMDATE>"
-    if t_tally:
-        sv_dates += f"<SVTODATE>{t_tally}</SVTODATE>"
-
-    xml_req = f"""<ENVELOPE>
-  <HEADER>
-    <VERSION>1</VERSION>
-    <TALLYREQUEST>Export</TALLYREQUEST>
-    <TYPE>Data</TYPE>
-    <ID>Balance Sheet</ID>
-  </HEADER>
-  <BODY>
-    <DESC>
-      <STATICVARIABLES>
-        <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
-        <SVCURRENTCOMPANY>{xml_escape(company_name)}</SVEXPORTFORMAT>
-        {sv_dates}
-        <EXPLODEFLAG>Yes</EXPLODEFLAG>
-      </STATICVARIABLES>
-    </DESC>
-  </BODY>
-</ENVELOPE>"""
-
-    raw = send_tally_request(xml_req, timeout=25)
-    # Tally Balance Sheet XML alternates <BSNAME>/<DSPACCNAME> and <BSAMT> blocks
-    tokens = re.findall(r"<(BSNAME|DSPACCNAME|BSAMT)\b[^>]*>(.*?)</\1>", raw, re.DOTALL)
-
-    LIABILITY_HINTS = {
-        "capital account", "reserves & surplus", "loans (liability)", "bank od a/c",
-        "secured loans", "unsecured loans", "current liabilities", "duties & taxes",
-        "provisions", "sundry creditors", "suspense a/c", "branch / divisions",
-    }
-    ASSET_HINTS = {
-        "fixed assets", "investments", "current assets", "closing stock",
-        "deposits (asset)", "loans & advances (asset)", "sundry debtors",
-        "cash-in-hand", "bank accounts", "misc. expenses (asset)",
-    }
-
-    liabilities = []
-    assets = []
-    pending_name = ""
-    last_side = "liability"
-
-    for tag, body in tokens:
-        if tag in {"BSNAME", "DSPACCNAME"}:
-            m = re.search(r"<DSPDISPNAME\b[^>]*>(.*?)</DSPDISPNAME>", body, re.DOTALL)
-            pending_name = clean_xml_text(m.group(1)) if m else clean_xml_text(body)
-        elif tag == "BSAMT" and pending_name:
-            sub_m = re.search(r"<BSSUBAMT\b[^>]*>(.*?)</BSSUBAMT>", body, re.DOTALL)
-            main_m = re.search(r"<BSMAINAMT\b[^>]*>(.*?)</BSMAINAMT>", body, re.DOTALL)
-            sub_val = _safe_float(sub_m.group(1)) if sub_m else 0.0
-            main_val = _safe_float(main_m.group(1)) if main_m else 0.0
-            # Check sign of raw amount (Tally: negative = Debit/Asset or Liability depending on side)
-            raw_main = clean_xml_text(main_m.group(1)) if main_m else ""
-            raw_sub = clean_xml_text(sub_m.group(1)) if sub_m else ""
-            amount = main_val if main_val > 0 else sub_val
-            is_sub = main_val == 0 and sub_val > 0
-
-            low = pending_name.strip().lower()
-            if low in LIABILITY_HINTS:
-                side = "liability"
-            elif low in ASSET_HINTS:
-                side = "asset"
-            elif "profit & loss" in low:
-                # Net profit (credit/positive) on liability side; net loss (negative) on asset side
-                side = "asset" if ("-" in raw_main or "-" in raw_sub) else "liability"
-            elif "difference in opening" in low:
-                side = "asset" if ("-" in raw_main or "-" in raw_sub) else "liability"
-            else:
-                side = last_side
-
-            if not is_sub:
-                last_side = side
-
-            if amount > 0 or not is_sub:
-                row = {"name": pending_name, "amount": round(amount, 2), "is_sub": is_sub}
-                if side == "liability":
-                    liabilities.append(row)
-                else:
-                    assets.append(row)
-            pending_name = ""
-
-    if not liabilities and not assets:
-        logger.warning(f"Balance Sheet XML returned 0 parsed rows (raw={raw[:400]}), using Group Collection fallback")
-        grp_rows = _fetch_tally_group_balances(f_date, t_date)
-        rev_net = 0.0
-        for g in grp_rows:
-            if g["is_revenue"]:
-                rev_net += g["signed_balance"]  # Credit (+) = profit, Debit (-) = loss
-                continue
-            if g["amount"] == 0:
-                continue
-            row = {"name": g["name"], "amount": g["amount"], "is_sub": bool(g["parent"] and g["parent"].lower() != "primary")}
-            if g["signed_balance"] >= 0:
-                liabilities.append(row)
-            else:
-                assets.append(row)
-        if abs(rev_net) > 0.01:
-            pnl_row = {"name": "Profit & Loss A/c", "amount": round(abs(rev_net), 2), "is_sub": False}
-            if rev_net >= 0:
-                liabilities.append(pnl_row)
-            else:
-                assets.append(pnl_row)
-
+    f_date, t_date, _ = _tally_date_vars(from_date, to_date)
     trees = _build_tally_account_trees(f_date, t_date)
-    if trees["liabilities_tree"] or trees["assets_tree"]:
-        liab_total = trees["liabilities_total"]
-        asset_total = trees["assets_total"]
-    else:
-        liab_total = round(sum(r["amount"] for r in liabilities if not r["is_sub"]), 2)
-        asset_total = round(sum(r["amount"] for r in assets if not r["is_sub"]), 2)
-        if liab_total == 0 and liabilities:
-            liab_total = round(sum(r["amount"] for r in liabilities), 2)
-        if asset_total == 0 and assets:
-            asset_total = round(sum(r["amount"] for r in assets), 2)
-
+    liabilities = [{"name": n["name"], "amount": n["amount"], "is_sub": False} for n in trees["liabilities_tree"]]
+    assets = [{"name": n["name"], "amount": n["amount"], "is_sub": False} for n in trees["assets_tree"]]
     return {
         "company": company_name,
         "from_date": f_date,
@@ -2743,8 +2620,8 @@ def fetch_tally_balance_sheet(from_date: str = "", to_date: str = "") -> dict:
         "assets": assets,
         "liabilities_tree": trees["liabilities_tree"],
         "assets_tree": trees["assets_tree"],
-        "liabilities_total": liab_total,
-        "assets_total": asset_total,
+        "liabilities_total": trees["liabilities_total"],
+        "assets_total": trees["assets_total"],
         "available_fys": get_available_fys(),
     }
 
@@ -2922,7 +2799,15 @@ def _fetch_tally_ledger_balances(from_date: str, to_date: str) -> List[dict]:
     return out
 
 
+_account_tree_cache = {"key": None, "at": 0.0, "data": None}
+
+
 def _build_tally_account_trees(from_date: str, to_date: str) -> dict:
+    _, company_name, _, _ = get_runtime_tally_config()
+    cache_key = (company_name, from_date, to_date)
+    now = time.time()
+    if _account_tree_cache["key"] == cache_key and (now - _account_tree_cache["at"]) < 45.0 and _account_tree_cache["data"]:
+        return _account_tree_cache["data"]
     try:
         groups = _fetch_tally_group_balances(from_date, to_date)
         ledgers = _fetch_tally_ledger_balances(from_date, to_date)
@@ -3018,7 +2903,7 @@ def _build_tally_account_trees(from_date: str, to_date: str) -> dict:
 
     liab_total = round(sum(n["amount"] for n in liabilities_tree), 2)
     asset_total = round(sum(n["amount"] for n in assets_tree), 2)
-    return {
+    result = {
         "liabilities_tree": liabilities_tree,
         "assets_tree": assets_tree,
         "liabilities_total": liab_total,
@@ -3027,6 +2912,10 @@ def _build_tally_account_trees(from_date: str, to_date: str) -> dict:
         "incomes_tree": incomes_tree,
         "tb_tree": top_groups,
     }
+    _account_tree_cache["key"] = cache_key
+    _account_tree_cache["at"] = time.time()
+    _account_tree_cache["data"] = result
+    return result
 
 
 def fetch_tally_pnl(from_date: str = "", to_date: str = "") -> dict:

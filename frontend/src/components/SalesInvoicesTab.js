@@ -441,6 +441,12 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
                         disabled={gstType === "NONE"}
                         value={gstType === "NONE" ? 0 : it.gst_percent ?? gstPercent}
                         onChange={(e) => updateItem(idx, "gst_percent", e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && idx === items.length - 1) {
+                            e.preventDefault();
+                            setItems([...items, { item_name: "", hsn_code: "", quantity: 1, unit: "pcs", rate: 0, gst_percent: Number(gstPercent || 0) }]);
+                          }
+                        }}
                         className="w-full border border-border bg-background px-2 py-1.5 font-mono text-xs disabled:opacity-50"
                       />
                     </td>
