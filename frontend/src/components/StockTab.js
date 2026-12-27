@@ -4,6 +4,7 @@ import { AlertTriangle, ArrowDownUp, FileSpreadsheet, Loader2, RefreshCw, Search
 import { apiFetch, downloadModuleExcel, formatINR } from "@/lib/api";
 import SearchableInput from "@/components/SearchableInput";
 import { useUiDialog } from "@/components/UiDialogProvider";
+import { TableSkeleton } from "@/components/Skeleton";
 
 export default function StockTab({ onStockChanged, onReorderItem }) {
   const { showAlert } = useUiDialog();
@@ -195,10 +196,7 @@ export default function StockTab({ onStockChanged, onReorderItem }) {
             <tbody className="divide-y divide-border">
               {loading && !items.length ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center font-mono text-xs text-muted">
-                    <Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin text-accent" />
-                    LOADING STOCK ITEMS...
-                  </td>
+                  <td colSpan={8}><TableSkeleton rows={6} cols={8} /></td>
                 </tr>
               ) : (
                 items.slice(0, visibleCount).map((it) => (

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, CheckCircle2, FileSpreadsheet, Mail, MessageCircle, RefreshCw, Send, Trash2 } from "lucide-react";
 import { apiFetch, downloadModuleExcel, formatDateDMY, formatINR } from "@/lib/api";
 import { useUiDialog } from "@/components/UiDialogProvider";
+import { TableSkeleton } from "@/components/Skeleton";
 import DateInput from "@/components/DateInput";
 
 export default function PaymentsTab() {
@@ -262,6 +263,9 @@ export default function PaymentsTab() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
+                {loading && !(outstanding.receivables || []).length ? (
+                  <tr><td colSpan={3}><TableSkeleton rows={4} cols={3} /></td></tr>
+                ) : null}
                 {(outstanding.receivables || []).map((r, i) => (
                   <tr key={i}>
                     <td className="px-2.5 py-1.5 font-medium">{r.party_name}</td>

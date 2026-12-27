@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { apiFetch, formatINR } from "@/lib/api";
 import { useUiDialog } from "@/components/UiDialogProvider";
+import { CardGridSkeleton } from "@/components/Skeleton";
 import TallySettingsModal from "@/components/TallySettingsModal";
 import PurchaseOrdersTab from "@/components/PurchaseOrdersTab";
 import PurchaseInvoicesTab from "@/components/PurchaseInvoicesTab";
@@ -77,8 +78,13 @@ const SHORTCUTS = [
 ];
 
 export default function HomePage() {
-  const { showAlert } = useUiDialog();
-  const [activeTab, setActiveTab] = useState("dashboard");
+  const { showAlert, showToast } = useUiDialog();
+  const [activeTab, setActiveTabState] = useState("dashboard");
+  const [mountedTabs, setMountedTabs] = useState({ dashboard: true });
+  const setActiveTab = (tabId) => {
+    setMountedTabs((prev) => (prev[tabId] ? prev : { ...prev, [tabId]: true }));
+    setActiveTabState(tabId);
+  };
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tallyStatus, setTallyStatus] = useState({
@@ -223,7 +229,7 @@ export default function HomePage() {
     try {
       const sRes = await apiFetch("/api/tally/sync-stock", { method: "POST" });
       const bRes = await apiFetch("/api/tally/sync-boms", { method: "POST" });
-      await showAlert(`${sRes.message}\n${bRes.message}`, "Sync Complete");
+      showToast(`${sRes.message} · ${bRes.message}`);
       await refreshAll();
     } catch (err) {
       await showAlert(err.message, "Sync Error");
@@ -339,11 +345,12 @@ export default function HomePage() {
           {NAV_ITEMS.filter((item) => item.id === "dashboard" || enabledTabs[item.id] !== false).map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
+            const sc = SHORTCUTS.find((s) => s.tab === item.id);
             return (
               <button
                 key={item.id}
                 type="button"
-                title={item.label}
+                title={`${item.label}${sc ? ` (${sc.keys})` : ""}`}
                 onClick={() => setActiveTab(item.id)}
                 className={`flex w-full items-center gap-3 border-l-2 px-4 py-2.5 text-left font-mono text-[11px] uppercase tracking-wide transition-colors ${
                   active
@@ -400,6 +407,9 @@ export default function HomePage() {
             </div>
 
             {/* KPI Grid */}
+            {!overviewReady ? (
+              <CardGridSkeleton count={4} />
+            ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {enabledTabs.stock !== false && (
                 <button
@@ -442,6 +452,7 @@ export default function HomePage() {
                 </button>
               )}
             </div>
+            )}
 
             {/* Workflow + Quick Action */}
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -529,32 +540,32 @@ export default function HomePage() {
           </div>
         </div>
 
-        {(overviewReady || activeTab === "po") && enabledTabs.po !== false && (
+        {mountedTabs.po && enabledTabs.po !== false && (
           <div className={activeTab === "po" ? "" : "hidden"}>
             <PurchaseOrdersTab stockItems={stockItems} prefillItem={reorderItem} />
           </div>
         )}
-        {(overviewReady || activeTab === "purchase_invoices") && enabledTabs.purchase_invoices !== false && (
+        {mountedTabs.purchase_invoices && enabledTabs.purchase_invoices !== false && (
           <div className={activeTab === "purchase_invoices" ? "" : "hidden"}>
             <PurchaseInvoicesTab onChanged={refreshAll} />
           </div>
         )}
-        {(overviewReady || activeTab === "so") && enabledTabs.so !== false && (
+        {mountedTabs.so && enabledTabs.so !== false && (
           <div className={activeTab === "so" ? "" : "hidden"}>
             <SalesOrdersTab stockItems={stockItems} boms={boms} onChanged={refreshAll} />
           </div>
         )}
-        {(overviewReady || activeTab === "si") && (
+        {mountedTabs.si && (
           <div className={activeTab === "si" ? "" : "hidden"}>
             <SalesInvoicesTab stockItems={stockItems} boms={boms} onChanged={refreshAll} />
           </div>
         )}
-        {(overviewReady || activeTab === "pi") && (
+        {mountedTabs.pi && (
           <div className={activeTab === "pi" ? "" : "hidden"}>
             <ProformaInvoicesTab boms={boms} />
           </div>
         )}
-        {(overviewReady || activeTab === "stock") && (
+        {mountedTabs.stock && (
           <div className={activeTab === "stock" ? "" : "hidden"}>
             <StockTab
               onStockChanged={refreshAll}
@@ -565,37 +576,37 @@ export default function HomePage() {
             />
           </div>
         )}
-        {(overviewReady || activeTab === "bom") && (
+        {mountedTabs.bom && (
           <div className={activeTab === "bom" ? "" : "hidden"}>
             <BomCostingTab boms={boms} stockItems={stockItems} onRefresh={refreshAll} />
           </div>
         )}
-        {(overviewReady || activeTab === "ocr") && (
+        {mountedTabs.ocr && (
           <div className={activeTab === "ocr" ? "" : "hidden"}>
             <OcrInvoicesTab stockItems={stockItems} onChanged={refreshAll} />
           </div>
         )}
-        {(overviewReady || activeTab === "vendors") && enabledTabs.vendors !== false && (
+        {mountedTabs.vendors && enabledTabs.vendors !== false && (
           <div className={activeTab === "vendors" ? "" : "hidden"}>
             <VendorsTab onVendorsChanged={refreshAll} />
           </div>
         )}
-        {(overviewReady || activeTab === "payments") && enabledTabs.payments !== false && (
+        {mountedTabs.payments && enabledTabs.payments !== false && (
           <div className={activeTab === "payments" ? "" : "hidden"}>
             <PaymentsTab />
           </div>
         )}
-        {(overviewReady || activeTab === "reports") && enabledTabs.reports !== false && (
+        {mountedTabs.reports && enabledTabs.reports !== false && (
           <div className={activeTab === "reports" ? "" : "hidden"}>
             <ReportsTab />
           </div>
         )}
-        {(overviewReady || activeTab === "balance_sheet") && enabledTabs.balance_sheet !== false && (
+        {mountedTabs.balance_sheet && enabledTabs.balance_sheet !== false && (
           <div className={activeTab === "balance_sheet" ? "" : "hidden"}>
             <BalanceSheetTab />
           </div>
         )}
-        {(overviewReady || activeTab === "ca_suite") && enabledTabs.ca_suite !== false && (
+        {mountedTabs.ca_suite && enabledTabs.ca_suite !== false && (
           <div className={activeTab === "ca_suite" ? "" : "hidden"}>
             <CASuiteTab />
           </div>

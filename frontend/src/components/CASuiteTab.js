@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, Download, FileSpreadsheet, Landmark, RefreshCw, ShieldAlert, Upload } from "lucide-react";
 import { apiFetch, API_BASE, formatDateDMY, formatINR } from "@/lib/api";
 import DateInput from "@/components/DateInput";
+import { StatementSkeleton, TableSkeleton } from "@/components/Skeleton";
 import { useUiDialog } from "@/components/UiDialogProvider";
 
 function buildFys(startYear = 2018) {
@@ -287,7 +288,9 @@ export default function CASuiteTab() {
                   <span>Expenses / Debit</span><span>Amount (₹)</span>
                 </div>
                 <div className="divide-y divide-border/60">
-                  {(pnl?.expenses_tree?.length ? pnl.expenses_tree : pnl?.expenses || []).length
+                  {loading && !(pnl?.expenses_tree?.length || pnl?.expenses?.length)
+                    ? <StatementSkeleton rows={5} />
+                    : (pnl?.expenses_tree?.length ? pnl.expenses_tree : pnl?.expenses || []).length
                     ? renderAmtTree(pnl?.expenses_tree?.length ? pnl.expenses_tree : pnl?.expenses, pnlExpanded, (n) => setPnlExpanded((p) => ({ ...p, [n]: !p[n] })))
                     : <div className="p-4 text-center font-mono text-xs text-muted">No P&amp;L data loaded.</div>}
                 </div>
@@ -300,7 +303,9 @@ export default function CASuiteTab() {
                   <span>Incomes / Credit</span><span>Amount (₹)</span>
                 </div>
                 <div className="divide-y divide-border/60">
-                  {(pnl?.incomes_tree?.length ? pnl.incomes_tree : pnl?.incomes || []).length
+                  {loading && !(pnl?.incomes_tree?.length || pnl?.incomes?.length)
+                    ? <StatementSkeleton rows={5} />
+                    : (pnl?.incomes_tree?.length ? pnl.incomes_tree : pnl?.incomes || []).length
                     ? renderAmtTree(pnl?.incomes_tree?.length ? pnl.incomes_tree : pnl?.incomes, pnlExpanded, (n) => setPnlExpanded((p) => ({ ...p, [n]: !p[n] })))
                     : <div className="p-4 text-center font-mono text-xs text-muted">No P&amp;L data loaded.</div>}
                 </div>
@@ -333,7 +338,9 @@ export default function CASuiteTab() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {(tb?.tree?.length ? tb.tree : tb?.rows || []).length ? (
+                  {loading && !(tb?.tree?.length || tb?.rows?.length) ? (
+                    <tr><td colSpan={3}><TableSkeleton rows={6} cols={3} /></td></tr>
+                  ) : (tb?.tree?.length ? tb.tree : tb?.rows || []).length ? (
                     renderTbRows(tb?.tree?.length ? tb.tree : tb?.rows)
                   ) : (
                     <tr><td colSpan={3} className="py-6 text-center font-mono text-muted">No Trial Balance loaded. Ensure Tally is online.</td></tr>

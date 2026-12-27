@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, FileSpreadsheet, Printer, RefreshCw, Scale } from "lucide-react";
 import { apiFetch, API_BASE, formatDateDMY, formatINR } from "@/lib/api";
 import DateInput from "@/components/DateInput";
+import { StatementSkeleton } from "@/components/Skeleton";
 
 function buildDynamicFys(startYear = 2018) {
   const now = new Date();
@@ -251,7 +252,9 @@ export default function BalanceSheetTab() {
               <span>Amount (₹)</span>
             </div>
             <div className="divide-y divide-border/60">
-              {liabilitiesTree.length ? (
+              {loading && !liabilitiesTree.length ? (
+                <div className="px-4 py-2"><StatementSkeleton rows={6} /></div>
+              ) : liabilitiesTree.length ? (
                 <TreeNodeList nodes={liabilitiesTree} expanded={expanded} onToggle={toggleGroup} />
               ) : (
                 <div className="px-4 py-6 text-center font-mono text-xs text-muted">
@@ -272,7 +275,9 @@ export default function BalanceSheetTab() {
               <span>Amount (₹)</span>
             </div>
             <div className="divide-y divide-border/60">
-              {assetsTree.length ? (
+              {loading && !assetsTree.length ? (
+                <div className="px-4 py-2"><StatementSkeleton rows={6} /></div>
+              ) : assetsTree.length ? (
                 <TreeNodeList nodes={assetsTree} expanded={expanded} onToggle={toggleGroup} />
               ) : (
                 <div className="px-4 py-6 text-center font-mono text-xs text-muted">

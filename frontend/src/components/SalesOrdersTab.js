@@ -5,6 +5,7 @@ import { apiFetch, downloadModuleExcel, formatDateDMY, formatINR } from "@/lib/a
 import DateInput from "@/components/DateInput";
 import SearchableInput from "@/components/SearchableInput";
 import { useUiDialog } from "@/components/UiDialogProvider";
+import { TableSkeleton } from "@/components/Skeleton";
 import TallyDocumentModal from "@/components/TallyDocumentModal";
 
 export default function SalesOrdersTab({ stockItems = [], boms = [], onChanged }) {
@@ -418,6 +419,9 @@ export default function SalesOrdersTab({ stockItems = [], boms = [], onChanged }
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
+              {loading && !orders.length ? (
+                <tr><td colSpan={8}><TableSkeleton rows={5} cols={8} /></td></tr>
+              ) : null}
               {orders.map((so) => (
                 <tr key={so.id} className="hover:bg-background">
                   <td className="px-3 py-2.5 font-mono text-xs font-semibold text-foreground">{so.so_number}</td>

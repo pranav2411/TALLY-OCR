@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, Eye, FileSpreadsheet, RefreshCw, Search, Send, Trash2, X } from "lucide-react";
 import { apiFetch, downloadModuleExcel, formatDateDMY, formatINR } from "@/lib/api";
 import { useUiDialog } from "@/components/UiDialogProvider";
+import { TableSkeleton } from "@/components/Skeleton";
 import TallyDocumentModal from "@/components/TallyDocumentModal";
 
 export default function PurchaseInvoicesTab({ onChanged }) {
@@ -150,6 +151,9 @@ export default function PurchaseInvoicesTab({ onChanged }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
+              {loading && !filtered.length ? (
+                <tr><td colSpan={9}><TableSkeleton rows={5} cols={9} /></td></tr>
+              ) : null}
               {filtered.map((inv) => (
                 <tr key={inv.id} className="hover:bg-background">
                   <td className="px-3 py-2.5 font-mono text-xs font-semibold text-foreground">{inv.invoice_number}</td>

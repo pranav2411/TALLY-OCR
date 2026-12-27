@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Building2, CheckCircle2, Edit3, FileSpreadsheet, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { apiFetch, downloadModuleExcel } from "@/lib/api";
 import { useUiDialog } from "@/components/UiDialogProvider";
+import { TableSkeleton } from "@/components/Skeleton";
 
 export default function VendorsTab({ onVendorsChanged }) {
   const { showAlert, showConfirm } = useUiDialog();
@@ -270,6 +271,9 @@ export default function VendorsTab({ onVendorsChanged }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
+              {loading && !vendors.length ? (
+                <tr><td colSpan={7}><TableSkeleton rows={6} cols={7} /></td></tr>
+              ) : null}
               {vendors.slice(0, visibleCount).map((v) => (
                 <tr key={v.id} className="hover:bg-background">
                   <td className="px-3 py-2 font-medium text-foreground">{v.name}</td>

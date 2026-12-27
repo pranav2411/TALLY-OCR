@@ -5,10 +5,11 @@ import { apiFetch, API_BASE, downloadModuleExcel, formatDateDMY, formatINR } fro
 import DateInput from "@/components/DateInput";
 import SearchableInput from "@/components/SearchableInput";
 import { useUiDialog } from "@/components/UiDialogProvider";
+import { TableSkeleton } from "@/components/Skeleton";
 import TallyDocumentModal from "@/components/TallyDocumentModal";
 
 export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged }) {
-  const { showAlert, showConfirm } = useUiDialog();
+  const { showAlert, showConfirm, showToast } = useUiDialog();
   const [invoices, setInvoices] = useState([]);
   const [salesOrders, setSalesOrders] = useState([]);
   const [customers, setCustomers] = useState([]);
@@ -17,6 +18,7 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
   const [companyStateCode, setCompanyStateCode] = useState("08");
   const [companyName, setCompanyName] = useState("Our Company");
   const [billSearch, setBillSearch] = useState("");
+  const [pendingOnly, setPendingOnly] = useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [printInv, setPrintInv] = useState(null);
@@ -251,6 +253,7 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
       setPushToTally(true);
       setItems([{ item_name: "", hsn_code: "", quantity: 1, unit: "pcs", rate: 0, gst_percent: Number(gstPercent || 0) }]);
       await loadData();
+      showToast(editingId ? `Updated ${invoiceNumber}` : `Saved ${invoiceNumber}`);
       onChanged?.();
     } catch (err) {
       await showAlert(err.message, "Error");
@@ -334,6 +337,7 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
   }
 
   const filteredInvoices = invoices.filter((inv) => {
+    if (pendingOnly && inv.tally_synced) return false;
     const q = billSearch.trim().toLowerCase();
     if (!q) return true;
     const itemStr = (inv.items || []).map((i) => i.item_name).join(" ").toLowerCase();
@@ -568,6 +572,10 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
                 className="w-full border border-border bg-background pl-8 pr-2.5 py-1.5 font-mono text-xs text-foreground focus:border-foreground focus:outline-none"
               />
             </div>
+            <label className="inline-flex items-center gap-1.5 border border-border bg-background px-2.5 py-1.5 font-mono text-[11px] text-foreground cursor-pointer">
+              <input type="checkbox" checked={pendingOnly} onChange={(e) => setPendingOnly(e.target.checked)} className="h-3 w-3 accent-foreground" />
+              <span>Pending Only</span>
+            </label>
             {invoices.some((i) => !i.tally_synced) && (
               <button
                 type="button"
@@ -654,6 +662,9 @@ export default function SalesInvoicesTab({ stockItems = [], boms = [], onChanged
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
+              {loading && !invoices.length ? (
+                <tr><td colSpan={8}><TableSkeleton rows={6} cols={8} /></td></tr>
+              ) : null}
               {filteredInvoices.map((inv) => (
                 <tr key={inv.id} className="hover:bg-background">
                   <td className="px-3 py-2.5 font-mono text-xs font-semibold text-foreground">{inv.invoice_number}</td>

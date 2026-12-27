@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 const UiDialogContext = createContext({
   showAlert: async () => {},
   showConfirm: async () => false,
+  showToast: () => {},
 });
 
 export function useUiDialog() {
@@ -12,7 +13,16 @@ export function useUiDialog() {
 
 export default function UiDialogProvider({ children }) {
   const [dialog, setDialog] = useState(null);
+  const [toasts, setToasts] = useState([]);
   const resolverRef = useRef(null);
+
+  const showToast = useCallback((message, type = "success") => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((prev) => [...prev.slice(-3), { id, message: String(message ?? ""), type }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3500);
+  }, []);
 
   const closeWith = useCallback((result) => {
     const resolve = resolverRef.current;
@@ -50,8 +60,24 @@ export default function UiDialogProvider({ children }) {
   }, [dialog, closeWith]);
 
   return (
-    <UiDialogContext.Provider value={{ showAlert, showConfirm }}>
+    <UiDialogContext.Provider value={{ showAlert, showConfirm, showToast }}>
       {children}
+      {toasts.length > 0 && (
+        <div className="fixed bottom-4 right-4 z-[9999] flex flex-col gap-2 no-print">
+          {toasts.map((t) => (
+            <div
+              key={t.id}
+              className={`border px-4 py-2.5 font-mono text-xs shadow-lg ${
+                t.type === "error"
+                  ? "border-accent bg-accent text-surface"
+                  : "border-emerald-700 bg-foreground text-surface"
+              }`}
+            >
+              {t.message}
+            </div>
+          ))}
+        </div>
+      )}
       {dialog && (
         <div
           className="fixed inset-0 z-[10000] flex items-center justify-center bg-foreground/40 p-4 backdrop-blur-[1px]"

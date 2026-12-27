@@ -5,6 +5,7 @@ import { apiFetch, downloadModuleExcel, formatDateDMY, formatINR } from "@/lib/a
 import DateInput from "@/components/DateInput";
 import SearchableInput from "@/components/SearchableInput";
 import { useUiDialog } from "@/components/UiDialogProvider";
+import { TableSkeleton } from "@/components/Skeleton";
 import TallyDocumentModal from "@/components/TallyDocumentModal";
 
 export default function PurchaseOrdersTab({ stockItems, prefillItem }) {
@@ -492,6 +493,9 @@ export default function PurchaseOrdersTab({ stockItems, prefillItem }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
+                {loading && !pos.length ? (
+                  <tr><td colSpan={8}><TableSkeleton rows={5} cols={8} /></td></tr>
+                ) : null}
                 {pos.map((po) => (
                   <tr key={po.id} className="hover:bg-background">
                     <td className="px-3 py-2.5 font-mono text-xs font-semibold text-foreground">{po.po_number}</td>
