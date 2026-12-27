@@ -7,6 +7,7 @@ import {
   Calculator,
   ClipboardList,
   FileCheck2,
+  FileSpreadsheet,
   FileText,
   Landmark,
   LayoutDashboard,
@@ -36,6 +37,7 @@ import PaymentsTab from "@/components/PaymentsTab";
 import ReportsTab from "@/components/ReportsTab";
 import BalanceSheetTab from "@/components/BalanceSheetTab";
 import CASuiteTab from "@/components/CASuiteTab";
+import GstrReportsTab from "@/components/GstrReportsTab";
 import LicenseGate from "@/components/LicenseGate";
 
 const NAV_ITEMS = [
@@ -53,6 +55,7 @@ const NAV_ITEMS = [
   { id: "reports", label: "Reports", icon: BarChart3 },
   { id: "balance_sheet", label: "Balance Sheet", icon: Scale },
   { id: "ca_suite", label: "CA & Audit Suite", icon: Landmark },
+  { id: "gst_reports", label: "GSTR Reports", icon: FileSpreadsheet },
 ];
 
 const SHORTCUTS = [
@@ -70,6 +73,7 @@ const SHORTCUTS = [
   { keys: "Alt + R", label: "Reports & Statements", tab: "reports" },
   { keys: "Alt + B", label: "Balance Sheet", tab: "balance_sheet" },
   { keys: "Alt + C", label: "CA & Audit Suite", tab: "ca_suite" },
+  { keys: "Alt + G", label: "GSTR Reports", tab: "gst_reports" },
   { keys: "Alt + S", label: "Sync Stock & BOMs", action: "sync" },
   { keys: "Alt + U", label: "Open Tally URL / Settings", action: "settings" },
   { keys: "Ctrl + P", label: "Print Current View / PDF", action: "noop" },
@@ -184,6 +188,7 @@ export default function HomePage() {
         r: "reports",
         b: "balance_sheet",
         c: "ca_suite",
+        g: "gst_reports",
       };
       if (keyMap[k]) {
         const target = keyMap[k];
@@ -609,6 +614,11 @@ export default function HomePage() {
         {mountedTabs.ca_suite && enabledTabs.ca_suite !== false && (
           <div className={activeTab === "ca_suite" ? "" : "hidden"}>
             <CASuiteTab />
+          </div>
+        )}
+        {mountedTabs.gst_reports && enabledTabs.gst_reports !== false && (
+          <div className={activeTab === "gst_reports" ? "" : "hidden"}>
+            <GstrReportsTab />
           </div>
         )}
       </main>

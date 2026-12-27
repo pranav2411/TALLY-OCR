@@ -34,6 +34,7 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
     reports: true,
     balance_sheet: true,
     ca_suite: true,
+    gst_reports: true,
   });
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -432,6 +433,7 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
                 { key: "reports", label: "Reports" },
                 { key: "balance_sheet", label: "Balance Sheet" },
                 { key: "ca_suite", label: "CA & Audit Suite" },
+                { key: "gst_reports", label: "GSTR Reports" },
               ].map((t) => (
                 <label key={t.key} className="inline-flex items-center gap-2 font-mono text-[11px] text-foreground cursor-pointer">
                   <input

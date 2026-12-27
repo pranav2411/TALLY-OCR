@@ -76,6 +76,7 @@ DEFAULT_ENABLED_TABS = {
     "reports": True,
     "balance_sheet": True,
     "ca_suite": True,
+    "gst_reports": True,
 }
 
 

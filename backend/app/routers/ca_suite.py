@@ -244,6 +244,10 @@ def _compute_gst_return_data(db: Session, from_date: str, to_date: str) -> dict:
         (c.name or "").strip().lower(): (c.gstin or "").strip()
         for c in db.query(Customer).all()
     }
+    vend_gst_map = {
+        (v.name or "").strip().lower(): (v.gstin or "").strip()
+        for v in db.query(Vendor).all()
+    }
     sales_rows = [
         s for s in db.query(SalesInvoice).all()
         if (not from_date or (s.invoice_date or "") >= from_date)
@@ -291,12 +295,33 @@ def _compute_gst_return_data(db: Session, from_date: str, to_date: str) -> dict:
             bucket["taxable"] = round(bucket["taxable"] + amt, 2)
             bucket["tax"] = round(bucket["tax"] + round(amt * rate / 100.0, 2), 2)
 
-    in_taxable = in_cgst = in_sgst = in_igst = 0.0
+    gstr2b_register = []
+    in_taxable = in_cgst = in_sgst = in_igst = in_total = 0.0
     for p in purchase_rows:
-        in_taxable = round(in_taxable + float(p.subtotal or 0), 2)
-        in_cgst = round(in_cgst + float(p.cgst_amount or 0), 2)
-        in_sgst = round(in_sgst + float(p.sgst_amount or 0), 2)
-        in_igst = round(in_igst + float(p.igst_amount or 0), 2)
+        vgstin = (p.vendor_gst or "").strip() or vend_gst_map.get((p.vendor_name or "").strip().lower(), "")
+        taxable = round(float(p.subtotal or 0), 2)
+        cgst = round(float(p.cgst_amount or 0), 2)
+        sgst = round(float(p.sgst_amount or 0), 2)
+        igst = round(float(p.igst_amount or 0), 2)
+        total = round(float(p.total_amount or 0), 2)
+        in_taxable = round(in_taxable + taxable, 2)
+        in_cgst = round(in_cgst + cgst, 2)
+        in_sgst = round(in_sgst + sgst, 2)
+        in_igst = round(in_igst + igst, 2)
+        in_total = round(in_total + total, 2)
+        gstr2b_register.append({
+            "invoice_number": p.invoice_number,
+            "date": p.invoice_date,
+            "party_name": p.vendor_name,
+            "gstin": vgstin,
+            "gst_type": p.gst_type or "CGST_SGST",
+            "taxable": taxable,
+            "cgst": cgst,
+            "sgst": sgst,
+            "igst": igst,
+            "total": total,
+            "tally_synced": bool(p.tally_synced),
+        })
 
     net_cgst = round(out_cgst - in_cgst, 2)
     net_sgst = round(out_sgst - in_sgst, 2)
@@ -312,6 +337,16 @@ def _compute_gst_return_data(db: Session, from_date: str, to_date: str) -> dict:
             "b2b": b2b,
             "b2c": b2c,
             "hsn_summary": list(hsn_map.values()),
+        },
+        "gstr2b_register": {
+            "invoice_count": len(gstr2b_register),
+            "total_taxable": in_taxable,
+            "total_cgst": in_cgst,
+            "total_sgst": in_sgst,
+            "total_igst": in_igst,
+            "total_itc": round(in_cgst + in_sgst + in_igst, 2),
+            "total_value": in_total,
+            "rows": gstr2b_register,
         },
         "gstr3b": {
             "outward_taxable": out_taxable,
@@ -616,6 +651,241 @@ def download_ca_audit_pack(from_date: Optional[str] = None, to_date: Optional[st
     out = io.BytesIO()
     wb.save(out)
     filename = f"CA_Audit_Pack_{_dmy(f_date)}_to_{_dmy(t_date)}.xlsx"
+    return Response(
+        content=out.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+def _style_sheet(ws, bold, hdr_fill):
+    for c in ws[1]:
+        c.font = bold
+        c.fill = hdr_fill
+
+
+def _autofit_wb(wb):
+    for ws in wb.worksheets:
+        for col in ws.columns:
+            mw = max((len(str(c.value or "")) for c in col), default=12)
+            ws.column_dimensions[col[0].column_letter].width = min(max(mw + 3, 14), 44)
+
+
+def _build_gstr_report_bytes(report_key: str, fmt: str, gst: dict) -> tuple[bytes, str, str]:
+    import json
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill
+
+    f_dmy = _dmy(gst.get("from_date"))
+    t_dmy = _dmy(gst.get("to_date"))
+    key = report_key.strip().lower()
+    bold = Font(bold=True)
+    hdr_fill = PatternFill(start_color="F3F4F6", end_color="F3F4F6", fill_type="solid")
+
+    name_map = {
+        "gstr1": f"GSTR1_{f_dmy}_to_{t_dmy}",
+        "gstr2b_register": f"GSTR2B_Purchase_ITC_Register_{f_dmy}_to_{t_dmy}",
+        "gstr3b": f"GSTR3B_{f_dmy}_to_{t_dmy}",
+        "hsn": f"GSTR_HSN_Summary_{f_dmy}_to_{t_dmy}",
+    }
+    if key not in name_map:
+        raise HTTPException(status_code=400, detail=f"Unsupported GSTR report '{report_key}'")
+
+    base_name = name_map[key]
+
+    if fmt == "json":
+        payload = {
+            "company": gst.get("company"),
+            "from_date": f_dmy,
+            "to_date": t_dmy,
+            "report": key,
+            "data": gst["gstr1"]["hsn_summary"] if key == "hsn" else gst[key],
+        }
+        return (
+            json.dumps(payload, indent=2).encode("utf-8"),
+            "application/json",
+            f"{base_name}.json",
+        )
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+
+    if key == "gstr1":
+        ws.title = "B2B Invoices"
+        ws.append(["Invoice No", "Date", "Customer Name", "GSTIN", "Taxable (INR)", "CGST", "SGST", "IGST", "Total (INR)"])
+        _style_sheet(ws, bold, hdr_fill)
+        for r in gst["gstr1"]["b2b"]:
+            ws.append([r["invoice_number"], _dmy(r["date"]), r["party_name"], r["gstin"], r["taxable"], r["cgst"], r["sgst"], r["igst"], r["total"]])
+
+        ws_b2c = wb.create_sheet("B2C Invoices")
+        ws_b2c.append(["Invoice No", "Date", "Customer Name", "Taxable (INR)", "CGST", "SGST", "IGST", "Total (INR)"])
+        _style_sheet(ws_b2c, bold, hdr_fill)
+        for r in gst["gstr1"]["b2c"]:
+            ws_b2c.append([r["invoice_number"], _dmy(r["date"]), r["party_name"], r["taxable"], r["cgst"], r["sgst"], r["igst"], r["total"]])
+
+        ws_hsn = wb.create_sheet("HSN Summary")
+        ws_hsn.append(["HSN Code", "Total Qty", "Taxable Value (INR)", "Total Tax (INR)"])
+        _style_sheet(ws_hsn, bold, hdr_fill)
+        for h in gst["gstr1"]["hsn_summary"]:
+            ws_hsn.append([h["hsn"], h["qty"], h["taxable"], h["tax"]])
+
+    elif key == "gstr2b_register":
+        reg = gst["gstr2b_register"]
+        ws.title = "Purchase ITC Register"
+        ws.append(["Invoice No", "Date", "Supplier Name", "Supplier GSTIN", "GST Type", "Taxable (INR)", "CGST (ITC)", "SGST (ITC)", "IGST (ITC)", "Total (INR)", "Tally Synced"])
+        _style_sheet(ws, bold, hdr_fill)
+        for r in reg["rows"]:
+            ws.append([
+                r["invoice_number"],
+                _dmy(r["date"]),
+                r["party_name"],
+                r["gstin"],
+                r["gst_type"],
+                r["taxable"],
+                r["cgst"],
+                r["sgst"],
+                r["igst"],
+                r["total"],
+                "YES" if r["tally_synced"] else "NO",
+            ])
+        ws.append(["TOTAL", "", f"{reg['invoice_count']} Invoices", "", "", reg["total_taxable"], reg["total_cgst"], reg["total_sgst"], reg["total_igst"], reg["total_value"], ""])
+        for c in ws[ws.max_row]:
+            c.font = bold
+
+    elif key == "gstr3b":
+        g3 = gst["gstr3b"]
+        ws.title = "GSTR-3B Summary"
+        ws.append(["Section / Particulars", "Taxable (INR)", "CGST (INR)", "SGST (INR)", "IGST (INR)", "Total Tax (INR)"])
+        _style_sheet(ws, bold, hdr_fill)
+        out_tax = round(g3["output_cgst"] + g3["output_sgst"] + g3["output_igst"], 2)
+        itc_tax = round(g3["itc_cgst"] + g3["itc_sgst"] + g3["itc_igst"], 2)
+        ws.append(["3.1 Outward Supplies (Sales)", g3["outward_taxable"], g3["output_cgst"], g3["output_sgst"], g3["output_igst"], out_tax])
+        ws.append(["4. Eligible ITC (Purchases)", g3["inward_taxable"], g3["itc_cgst"], g3["itc_sgst"], g3["itc_igst"], itc_tax])
+        ws.append(["6.1 Net Tax Payable (Output - ITC)", "", g3["net_payable_cgst"], g3["net_payable_sgst"], g3["net_payable_igst"], g3["net_total_payable"]])
+        for c in ws[ws.max_row]:
+            c.font = bold
+
+    elif key == "hsn":
+        ws.title = "HSN Summary"
+        ws.append(["HSN Code", "Total Qty", "Taxable Value (INR)", "Total Tax (INR)"])
+        _style_sheet(ws, bold, hdr_fill)
+        for h in gst["gstr1"]["hsn_summary"]:
+            ws.append([h["hsn"], h["qty"], h["taxable"], h["tax"]])
+
+    _autofit_wb(wb)
+    out = io.BytesIO()
+    wb.save(out)
+    return (
+        out.getvalue(),
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        f"{base_name}.xlsx",
+    )
+
+
+@router.get("/gstr/download")
+def download_single_gstr_report(
+    report: str,
+    format: str = "xlsx",
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    fys = get_available_fys()
+    f_date = (from_date or fys[0]["from_date"]).strip()
+    t_date = (to_date or fys[0]["to_date"]).strip()
+    fmt = (format or "xlsx").strip().lower()
+    if fmt not in ("xlsx", "json"):
+        raise HTTPException(status_code=400, detail="Format must be xlsx or json")
+    gst = _compute_gst_return_data(db, f_date, t_date)
+    content, media_type, filename = _build_gstr_report_bytes(report, fmt, gst)
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/gstr/bundle")
+def download_gstr_bundle(
+    reports: str = "gstr1,gstr2b_register,gstr3b,hsn",
+    format: str = "xlsx",
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    import zipfile
+
+    fys = get_available_fys()
+    f_date = (from_date or fys[0]["from_date"]).strip()
+    t_date = (to_date or fys[0]["to_date"]).strip()
+    selected = [r.strip().lower() for r in (reports or "").split(",") if r.strip()]
+    if not selected:
+        raise HTTPException(status_code=400, detail="Select at least one GSTR report")
+    fmt = (format or "xlsx").strip().lower()
+    formats = ["xlsx", "json"] if fmt == "both" else ([fmt] if fmt in ("xlsx", "json") else ["xlsx"])
+
+    gst = _compute_gst_return_data(db, f_date, t_date)
+    zip_buf = io.BytesIO()
+    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for rep in selected:
+            for f in formats:
+                content, _, fname = _build_gstr_report_bytes(rep, f, gst)
+                zf.writestr(fname, content)
+
+    bundle_name = f"GSTR_Reports_Pack_{_dmy(f_date)}_to_{_dmy(t_date)}.zip"
+    return Response(
+        content=zip_buf.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{bundle_name}"'},
+    )
+
+
+class Gstr2bReconcileExportIn(BaseModel):
+    matched: list = []
+    amount_mismatch: list = []
+    missing_in_books: list = []
+    missing_in_gstr2b: list = []
+
+
+@router.post("/gstr/reconcile-excel")
+def export_gstr2b_reconcile_excel(payload: Gstr2bReconcileExportIn):
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill
+
+    wb = openpyxl.Workbook()
+    bold = Font(bold=True)
+    hdr_fill = PatternFill(start_color="F3F4F6", end_color="F3F4F6", fill_type="solid")
+
+    ws1 = wb.active
+    ws1.title = "Amount Mismatch"
+    ws1.append(["Invoice No", "Vendor Name", "Portal Amount (INR)", "Books Amount (INR)", "Difference (INR)"])
+    _style_sheet(ws1, bold, hdr_fill)
+    for r in payload.amount_mismatch:
+        ws1.append([r.get("invoice_number"), r.get("vendor_name"), r.get("portal_amount"), r.get("books_amount"), r.get("difference")])
+
+    ws2 = wb.create_sheet("Missing in Books")
+    ws2.append(["Invoice No", "Vendor Name", "GSTIN", "Date", "Portal Amount (INR)"])
+    _style_sheet(ws2, bold, hdr_fill)
+    for r in payload.missing_in_books:
+        ws2.append([r.get("invoice_number"), r.get("vendor_name"), r.get("gstin"), _dmy(r.get("date")), r.get("amount")])
+
+    ws3 = wb.create_sheet("Missing in GSTR-2B")
+    ws3.append(["Invoice No", "Vendor Name", "Date", "Books Amount (INR)"])
+    _style_sheet(ws3, bold, hdr_fill)
+    for r in payload.missing_in_gstr2b:
+        ws3.append([r.get("invoice_number"), r.get("vendor_name"), _dmy(r.get("date")), r.get("books_amount")])
+
+    ws4 = wb.create_sheet("Matched")
+    ws4.append(["Invoice No", "Vendor Name", "Portal Amount (INR)", "Books Amount (INR)", "Difference (INR)"])
+    _style_sheet(ws4, bold, hdr_fill)
+    for r in payload.matched:
+        ws4.append([r.get("invoice_number"), r.get("vendor_name"), r.get("portal_amount"), r.get("books_amount"), r.get("difference")])
+
+    _autofit_wb(wb)
+    out = io.BytesIO()
+    wb.save(out)
+    today_dmy = datetime.now().strftime("%d-%m-%Y")
+    filename = f"GSTR2B_Reconciliation_{today_dmy}.xlsx"
     return Response(
         content=out.getvalue(),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
