@@ -9,14 +9,20 @@ import TallyDocumentModal from "@/components/TallyDocumentModal";
 export default function PurchaseInvoicesTab({ onChanged }) {
   const { showAlert, showConfirm } = useUiDialog();
   const [invoices, setInvoices] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [syncing, setSyncing] = useState(false);
   const [viewInv, setViewInv] = useState(null);
 
   async function loadInvoices() {
-    const res = await apiFetch("/api/invoices");
-    setInvoices(res.invoices || []);
+    setLoading(true);
+    try {
+      const res = await apiFetch("/api/invoices");
+      setInvoices(res.invoices || []);
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => {
