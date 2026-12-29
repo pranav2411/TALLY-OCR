@@ -502,6 +502,17 @@ async def reconcile_gstr2b(
         if k not in seen_book_keys
     ]
 
+    from app.routers.ca_suite import GSTR2B_RECON_CACHE, GSTR2B_RECON_HAS_RUN
+
+    GSTR2B_RECON_CACHE.clear()
+    for x in matched:
+        GSTR2B_RECON_CACHE[str(x.get("invoice_number") or "").strip().lower()] = "RECONCILED"
+    for x in amount_mismatch:
+        GSTR2B_RECON_CACHE[str(x.get("invoice_number") or "").strip().lower()] = "MISMATCH"
+    for x in missing_in_gstr2b:
+        GSTR2B_RECON_CACHE[str(x.get("invoice_number") or "").strip().lower()] = "MISSING IN 2B"
+    GSTR2B_RECON_HAS_RUN["done"] = True
+
     return {
         "portal_count": len(portal_rows),
         "books_count": len(book_by_inv),

@@ -22,6 +22,8 @@ from app.services.tally_service import (
 )
 
 router = APIRouter(prefix="/api/ca", tags=["ca-suite"])
+GSTR2B_RECON_CACHE: dict[str, str] = {}
+GSTR2B_RECON_HAS_RUN = {"done": False}
 
 
 class SwitchCompanyIn(BaseModel):
@@ -902,16 +904,16 @@ def _build_gstr_report_bytes(report_key: str, fmt: str, gst: dict) -> tuple[byte
 
     if key == "gstr1":
         ws.title = "B2B Invoices"
-        ws.append(["Invoice No", "Date", "Customer Name", "GSTIN", "Taxable (INR)", "CGST", "SGST", "IGST", "Total (INR)"])
+        ws.append(["Invoice No", "Date", "Customer Name", "GSTIN", "GSTIN Status", "Taxable (INR)", "CGST", "SGST", "IGST", "Total (INR)", "Tally Synced"])
         _style_sheet(ws, bold, hdr_fill)
         for r in gst["gstr1"]["b2b"]:
-            ws.append([r["invoice_number"], _dmy(r["date"]), r["party_name"], r["gstin"], r["taxable"], r["cgst"], r["sgst"], r["igst"], r["total"]])
+            ws.append([r["invoice_number"], _dmy(r["date"]), r["party_name"], r["gstin"], r.get("gst_status") or "", r["taxable"], r["cgst"], r["sgst"], r["igst"], r["total"], "YES" if r.get("tally_synced") else "NO"])
 
         ws_b2c = wb.create_sheet("B2C Invoices")
-        ws_b2c.append(["Invoice No", "Date", "Customer Name", "Taxable (INR)", "CGST", "SGST", "IGST", "Total (INR)"])
+        ws_b2c.append(["Invoice No", "Date", "Customer Name", "GSTIN Status", "Taxable (INR)", "CGST", "SGST", "IGST", "Total (INR)", "Tally Synced"])
         _style_sheet(ws_b2c, bold, hdr_fill)
         for r in gst["gstr1"]["b2c"]:
-            ws_b2c.append([r["invoice_number"], _dmy(r["date"]), r["party_name"], r["taxable"], r["cgst"], r["sgst"], r["igst"], r["total"]])
+            ws_b2c.append([r["invoice_number"], _dmy(r["date"]), r["party_name"], r.get("gst_status") or "MISSING", r["taxable"], r["cgst"], r["sgst"], r["igst"], r["total"], "YES" if r.get("tally_synced") else "NO"])
 
         ws_hsn = wb.create_sheet("HSN Summary")
         ws_hsn.append(["HSN Code", "Total Qty", "Taxable Value (INR)", "Total Tax (INR)"])
@@ -922,14 +924,18 @@ def _build_gstr_report_bytes(report_key: str, fmt: str, gst: dict) -> tuple[byte
     elif key == "gstr2b_register":
         reg = gst["gstr2b_register"]
         ws.title = "Purchase ITC Register"
-        ws.append(["Invoice No", "Date", "Supplier Name", "Supplier GSTIN", "GST Type", "Taxable (INR)", "CGST (ITC)", "SGST (ITC)", "IGST (ITC)", "Total (INR)", "Tally Synced"])
+        ws.append(["Invoice No", "Date", "Supplier Name", "Supplier GSTIN", "GSTIN Status", "2B Reconciled Status", "GST Type", "Taxable (INR)", "CGST (ITC)", "SGST (ITC)", "IGST (ITC)", "Total (INR)", "Tally Synced"])
         _style_sheet(ws, bold, hdr_fill)
         for r in reg["rows"]:
+            inv_k = str(r.get("invoice_number") or "").strip().lower()
+            recon_st = GSTR2B_RECON_CACHE.get(inv_k, "NOT IN 2B" if GSTR2B_RECON_HAS_RUN["done"] else "NOT CHECKED")
             ws.append([
                 r["invoice_number"],
                 _dmy(r["date"]),
                 r["party_name"],
                 r["gstin"],
+                r.get("gst_status") or "",
+                recon_st,
                 r["gst_type"],
                 r["taxable"],
                 r["cgst"],
@@ -938,7 +944,7 @@ def _build_gstr_report_bytes(report_key: str, fmt: str, gst: dict) -> tuple[byte
                 r["total"],
                 "YES" if r["tally_synced"] else "NO",
             ])
-        ws.append(["TOTAL", "", f"{reg['invoice_count']} Invoices", "", "", reg["total_taxable"], reg["total_cgst"], reg["total_sgst"], reg["total_igst"], reg["total_value"], ""])
+        ws.append(["TOTAL", "", f"{reg['invoice_count']} Invoices", "", "", "", "", reg["total_taxable"], reg["total_cgst"], reg["total_sgst"], reg["total_igst"], reg["total_value"], ""])
         for c in ws[ws.max_row]:
             c.font = bold
 
@@ -1189,12 +1195,14 @@ def export_gst_status_excel(
     ws.title = "GST Status"
     bold = Font(bold=True)
     hdr_fill = PatternFill(start_color="F3F4F6", end_color="F3F4F6", fill_type="solid")
-    ws.append(["Category", "Invoice No", "Date", "Party Name", "GSTIN", "GSTIN Status", "State", "Remark", "Supply Type", "Tally Synced", "Taxable (INR)", "GST (INR)", "Total (INR)"])
+    ws.append(["Category", "Invoice No", "Date", "Party Name", "GSTIN", "GSTIN Status", "2B Reconciled Status", "State", "Remark", "Supply Type", "Tally Synced", "Taxable (INR)", "GST (INR)", "Total (INR)"])
     _style_sheet(ws, bold, hdr_fill)
     for r in rows:
+        inv_k = str(r.get("invoice_number") or "").strip().lower()
+        recon_st = "-" if r["category"] != "PURCHASE" else GSTR2B_RECON_CACHE.get(inv_k, "NOT IN 2B" if GSTR2B_RECON_HAS_RUN["done"] else "NOT CHECKED")
         ws.append([
             r["category"], r["invoice_number"], _dmy(r["date"]), r["party_name"], r["gstin"],
-            r["gst_status"], r["state"], r["reason"], r["supply_type"],
+            r["gst_status"], recon_st, r["state"], r["reason"], r["supply_type"],
             "YES" if r["tally_synced"] else "NO", r["taxable"], r["tax"], r["total"],
         ])
     _autofit_wb(wb)
