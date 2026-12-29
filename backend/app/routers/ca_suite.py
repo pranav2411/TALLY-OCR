@@ -238,6 +238,41 @@ def export_trial_balance_excel(
     )
 
 
+_GSTIN_STATES = {
+    "01": "Jammu & Kashmir", "02": "Himachal Pradesh", "03": "Punjab", "04": "Chandigarh",
+    "05": "Uttarakhand", "06": "Haryana", "07": "Delhi", "08": "Rajasthan", "09": "Uttar Pradesh",
+    "10": "Bihar", "11": "Sikkim", "12": "Arunachal Pradesh", "13": "Nagaland", "14": "Manipur",
+    "15": "Mizoram", "16": "Tripura", "17": "Meghalaya", "18": "Assam", "19": "West Bengal",
+    "20": "Jharkhand", "21": "Odisha", "22": "Chhattisgarh", "23": "Madhya Pradesh",
+    "24": "Gujarat", "26": "Dadra & Nagar Haveli and Daman & Diu", "27": "Maharashtra",
+    "29": "Karnataka", "30": "Goa", "31": "Lakshadweep", "32": "Kerala", "33": "Tamil Nadu",
+    "34": "Puducherry", "35": "Andaman & Nicobar", "36": "Telangana", "37": "Andhra Pradesh",
+    "38": "Ladakh", "97": "Other Territory", "99": "Centre Jurisdiction",
+}
+
+
+def _validate_gstin(gstin: Optional[str]) -> dict:
+    import re as _re
+    g = (gstin or "").strip().upper()
+    if not g:
+        return {"gstin": "", "valid": False, "status": "MISSING", "state": "", "reason": "No GSTIN (B2C / Unregistered)"}
+    if not _re.match(r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$", g):
+        return {"gstin": g, "valid": False, "status": "INVALID_FORMAT", "state": _GSTIN_STATES.get(g[:2], ""), "reason": "Invalid 15-char GSTIN pattern"}
+    state = _GSTIN_STATES.get(g[:2], "")
+    if not state:
+        return {"gstin": g, "valid": False, "status": "INVALID_STATE", "state": "", "reason": f"Unknown state code {g[:2]}"}
+    chars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    total = 0
+    for idx, ch in enumerate(g[:14]):
+        val = chars.index(ch)
+        prod = val * (1 if idx % 2 == 0 else 2)
+        total += (prod // 36) + (prod % 36)
+    expected = chars[(36 - (total % 36)) % 36]
+    if g[14] != expected:
+        return {"gstin": g, "valid": False, "status": "INVALID_CHECKSUM", "state": state, "reason": f"Checksum mismatch (expected {expected})"}
+    return {"gstin": g, "valid": True, "status": "VALID", "state": state, "reason": "Valid 15-digit GSTIN"}
+
+
 def _compute_gst_return_data(db: Session, from_date: str, to_date: str) -> dict:
     _, company_name, _, _ = get_runtime_tally_config(db=db)
     cust_gst_map = {
@@ -259,18 +294,40 @@ def _compute_gst_return_data(db: Session, from_date: str, to_date: str) -> dict:
         and (not to_date or (p.invoice_date or "") <= to_date)
     ]
 
+    # Merge live Tally Sales & Purchase vouchers so reports are never empty when Tally has data
+    tally_sales = []
+    tally_purchases = []
+    try:
+        tally_sales = [
+            v for v in fetch_tally_vouchers("Sales", from_date=from_date, to_date=to_date, limit=1000)
+            if "order" not in (v.get("voucher_type") or "").lower()
+        ]
+        tally_purchases = [
+            v for v in fetch_tally_vouchers("Purchase", from_date=from_date, to_date=to_date, limit=1000)
+            if "order" not in (v.get("voucher_type") or "").lower()
+        ]
+    except Exception:
+        pass
+
     b2b = []
     b2c = []
     hsn_map = {}
     out_taxable = out_cgst = out_sgst = out_igst = 0.0
+    seen_sales = set()
 
     for s in sales_rows:
+        inv_key = (s.invoice_number or "").strip().lower()
+        if inv_key:
+            seen_sales.add(inv_key)
         gstin = (s.customer_gst or "").strip() or cust_gst_map.get((s.customer_name or "").strip().lower(), "")
+        gchk = _validate_gstin(gstin)
         rec = {
             "invoice_number": s.invoice_number,
             "date": s.invoice_date,
             "party_name": s.customer_name,
             "gstin": gstin,
+            "gst_status": gchk["status"],
+            "tally_synced": bool(s.tally_synced),
             "taxable": round(float(s.subtotal or 0), 2),
             "cgst": round(float(s.cgst_amount or 0), 2),
             "sgst": round(float(s.sgst_amount or 0), 2),
@@ -295,10 +352,46 @@ def _compute_gst_return_data(db: Session, from_date: str, to_date: str) -> dict:
             bucket["taxable"] = round(bucket["taxable"] + amt, 2)
             bucket["tax"] = round(bucket["tax"] + round(amt * rate / 100.0, 2), 2)
 
+    for tv in tally_sales:
+        vnum = str(tv.get("voucher_number") or "").strip()
+        if vnum and vnum.lower() in seen_sales:
+            continue
+        if vnum:
+            seen_sales.add(vnum.lower())
+        party = (tv.get("party_name") or "").strip()
+        gstin = (tv.get("party_gstin") or "").strip() or cust_gst_map.get(party.lower(), "")
+        gchk = _validate_gstin(gstin)
+        rec = {
+            "invoice_number": vnum or "-",
+            "date": tv.get("date") or "",
+            "party_name": party,
+            "gstin": gstin,
+            "gst_status": gchk["status"],
+            "tally_synced": True,
+            "taxable": round(float(tv.get("subtotal") or 0), 2),
+            "cgst": round(float(tv.get("cgst_amount") or 0), 2),
+            "sgst": round(float(tv.get("sgst_amount") or 0), 2),
+            "igst": round(float(tv.get("igst_amount") or 0), 2),
+            "total": round(float(tv.get("grand_total") or 0), 2),
+        }
+        out_taxable = round(out_taxable + rec["taxable"], 2)
+        out_cgst = round(out_cgst + rec["cgst"], 2)
+        out_sgst = round(out_sgst + rec["sgst"], 2)
+        out_igst = round(out_igst + rec["igst"], 2)
+        if len(gstin) >= 15:
+            b2b.append(rec)
+        else:
+            b2c.append(rec)
+
     gstr2b_register = []
     in_taxable = in_cgst = in_sgst = in_igst = in_total = 0.0
+    seen_purch = set()
     for p in purchase_rows:
+        inv_key = (p.invoice_number or "").strip().lower()
+        if inv_key:
+            seen_purch.add(inv_key)
         vgstin = (p.vendor_gst or "").strip() or vend_gst_map.get((p.vendor_name or "").strip().lower(), "")
+        gchk = _validate_gstin(vgstin)
         taxable = round(float(p.subtotal or 0), 2)
         cgst = round(float(p.cgst_amount or 0), 2)
         sgst = round(float(p.sgst_amount or 0), 2)
@@ -314,6 +407,7 @@ def _compute_gst_return_data(db: Session, from_date: str, to_date: str) -> dict:
             "date": p.invoice_date,
             "party_name": p.vendor_name,
             "gstin": vgstin,
+            "gst_status": gchk["status"],
             "gst_type": p.gst_type or "CGST_SGST",
             "taxable": taxable,
             "cgst": cgst,
@@ -321,6 +415,40 @@ def _compute_gst_return_data(db: Session, from_date: str, to_date: str) -> dict:
             "igst": igst,
             "total": total,
             "tally_synced": bool(p.tally_synced),
+        })
+
+    for tv in tally_purchases:
+        vnum = str(tv.get("voucher_number") or "").strip()
+        if vnum and vnum.lower() in seen_purch:
+            continue
+        if vnum:
+            seen_purch.add(vnum.lower())
+        party = (tv.get("party_name") or "").strip()
+        vgstin = (tv.get("party_gstin") or "").strip() or vend_gst_map.get(party.lower(), "")
+        gchk = _validate_gstin(vgstin)
+        taxable = round(float(tv.get("subtotal") or 0), 2)
+        cgst = round(float(tv.get("cgst_amount") or 0), 2)
+        sgst = round(float(tv.get("sgst_amount") or 0), 2)
+        igst = round(float(tv.get("igst_amount") or 0), 2)
+        total = round(float(tv.get("grand_total") or 0), 2)
+        in_taxable = round(in_taxable + taxable, 2)
+        in_cgst = round(in_cgst + cgst, 2)
+        in_sgst = round(in_sgst + sgst, 2)
+        in_igst = round(in_igst + igst, 2)
+        in_total = round(in_total + total, 2)
+        gstr2b_register.append({
+            "invoice_number": vnum or "-",
+            "date": tv.get("date") or "",
+            "party_name": party,
+            "gstin": vgstin,
+            "gst_status": gchk["status"],
+            "gst_type": "IGST" if igst > 0 else "CGST_SGST",
+            "taxable": taxable,
+            "cgst": cgst,
+            "sgst": sgst,
+            "igst": igst,
+            "total": total,
+            "tally_synced": True,
         })
 
     net_cgst = round(out_cgst - in_cgst, 2)
@@ -886,6 +1014,432 @@ def export_gstr2b_reconcile_excel(payload: Gstr2bReconcileExportIn):
     wb.save(out)
     today_dmy = datetime.now().strftime("%d-%m-%Y")
     filename = f"GSTR2B_Reconciliation_{today_dmy}.xlsx"
+    return Response(
+        content=out.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+def _compute_gst_status_rows(db: Session, from_date: str, to_date: str, party_filter: str = "") -> list[dict]:
+    gst = _compute_gst_return_data(db, from_date, to_date)
+    rows = []
+    pf = (party_filter or "").strip().lower()
+
+    for inv in (gst["gstr1"]["b2b"] + gst["gstr1"]["b2c"]):
+        chk = _validate_gstin(inv.get("gstin"))
+        rec = {
+            "category": "SALES",
+            "invoice_number": inv.get("invoice_number") or "-",
+            "date": inv.get("date") or "",
+            "party_name": inv.get("party_name") or "",
+            "gstin": chk["gstin"],
+            "gst_status": chk["status"],
+            "gst_valid": chk["valid"],
+            "state": chk["state"],
+            "reason": chk["reason"],
+            "supply_type": "B2B" if len(chk["gstin"]) >= 15 else "B2C",
+            "tally_synced": bool(inv.get("tally_synced")),
+            "taxable": inv.get("taxable", 0),
+            "tax": round(float(inv.get("cgst", 0)) + float(inv.get("sgst", 0)) + float(inv.get("igst", 0)), 2),
+            "total": inv.get("total", 0),
+        }
+        if not pf or pf in rec["party_name"].lower() or pf in rec["gstin"].lower() or pf in rec["invoice_number"].lower():
+            rows.append(rec)
+
+    for inv in gst["gstr2b_register"]["rows"]:
+        chk = _validate_gstin(inv.get("gstin"))
+        rec = {
+            "category": "PURCHASE",
+            "invoice_number": inv.get("invoice_number") or "-",
+            "date": inv.get("date") or "",
+            "party_name": inv.get("party_name") or "",
+            "gstin": chk["gstin"],
+            "gst_status": chk["status"],
+            "gst_valid": chk["valid"],
+            "state": chk["state"],
+            "reason": chk["reason"],
+            "supply_type": "B2B" if len(chk["gstin"]) >= 15 else "UNREGISTERED",
+            "tally_synced": bool(inv.get("tally_synced")),
+            "taxable": inv.get("taxable", 0),
+            "tax": round(float(inv.get("cgst", 0)) + float(inv.get("sgst", 0)) + float(inv.get("igst", 0)), 2),
+            "total": inv.get("total", 0),
+        }
+        if not pf or pf in rec["party_name"].lower() or pf in rec["gstin"].lower() or pf in rec["invoice_number"].lower():
+            rows.append(rec)
+
+    return rows
+
+
+@router.get("/gst-status")
+def get_gst_status(
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    party_name: Optional[str] = None,
+    gstin: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    if gstin and not party_name:
+        return {"single_check": _validate_gstin(gstin)}
+    fys = get_available_fys()
+    f_date = (from_date or fys[0]["from_date"]).strip()
+    t_date = (to_date or fys[0]["to_date"]).strip()
+    rows = _compute_gst_status_rows(db, f_date, t_date, party_filter=party_name or "")
+    return {
+        "from_date": f_date,
+        "to_date": t_date,
+        "total": len(rows),
+        "valid_count": sum(1 for r in rows if r["gst_valid"]),
+        "missing_count": sum(1 for r in rows if r["gst_status"] == "MISSING"),
+        "invalid_count": sum(1 for r in rows if not r["gst_valid"] and r["gst_status"] != "MISSING"),
+        "synced_count": sum(1 for r in rows if r["tally_synced"]),
+        "rows": rows,
+    }
+
+
+@router.get("/gst-status/excel")
+def export_gst_status_excel(
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    status_filter: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill
+
+    fys = get_available_fys()
+    f_date = (from_date or fys[0]["from_date"]).strip()
+    t_date = (to_date or fys[0]["to_date"]).strip()
+    rows = _compute_gst_status_rows(db, f_date, t_date)
+    sf = (status_filter or "").strip().upper()
+    if sf and sf != "ALL":
+        if sf == "SYNCED":
+            rows = [r for r in rows if r["tally_synced"]]
+        elif sf == "PENDING_SYNC":
+            rows = [r for r in rows if not r["tally_synced"]]
+        elif sf == "INVALID":
+            rows = [r for r in rows if not r["gst_valid"] and r["gst_status"] != "MISSING"]
+        else:
+            rows = [r for r in rows if r["gst_status"] == sf]
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "GST Status"
+    bold = Font(bold=True)
+    hdr_fill = PatternFill(start_color="F3F4F6", end_color="F3F4F6", fill_type="solid")
+    ws.append(["Category", "Invoice No", "Date", "Party Name", "GSTIN", "GSTIN Status", "State", "Remark", "Supply Type", "Tally Synced", "Taxable (INR)", "GST (INR)", "Total (INR)"])
+    _style_sheet(ws, bold, hdr_fill)
+    for r in rows:
+        ws.append([
+            r["category"], r["invoice_number"], _dmy(r["date"]), r["party_name"], r["gstin"],
+            r["gst_status"], r["state"], r["reason"], r["supply_type"],
+            "YES" if r["tally_synced"] else "NO", r["taxable"], r["tax"], r["total"],
+        ])
+    _autofit_wb(wb)
+    out = io.BytesIO()
+    wb.save(out)
+    filename = f"GST_Status_Report_{_dmy(f_date)}_to_{_dmy(t_date)}.xlsx"
+    return Response(
+        content=out.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+def _sum_group_map(nodes: list) -> dict[str, float]:
+    totals = {}
+    def _walk(items):
+        for n in items or []:
+            nm = (n.get("name") or "").strip().lower()
+            if nm:
+                totals[nm] = round(totals.get(nm, 0.0) + float(n.get("amount") or 0), 2)
+            _walk(n.get("children"))
+    _walk(nodes)
+    return totals
+
+
+def _build_schedule3_data(from_date: str, to_date: str) -> dict:
+    bs = fetch_tally_balance_sheet(from_date=from_date, to_date=to_date)
+    pnl = fetch_tally_pnl(from_date=from_date, to_date=to_date)
+
+    liab_map = _sum_group_map(bs.get("liabilities_tree") or bs.get("liabilities") or [])
+    asset_map = _sum_group_map(bs.get("assets_tree") or bs.get("assets") or [])
+    exp_map = _sum_group_map(pnl.get("expenses_tree") or pnl.get("expenses") or [])
+    inc_map = _sum_group_map(pnl.get("incomes_tree") or pnl.get("incomes") or [])
+
+    def _pick(m: dict, keys: list[str]) -> float:
+        return round(sum(m.get(k, 0.0) for k in keys), 2)
+
+    share_capital = _pick(liab_map, ["capital account", "share capital"])
+    reserves = _pick(liab_map, ["reserves & surplus", "profit & loss a/c"])
+    long_term_borrowings = _pick(liab_map, ["loans (liability)", "secured loans", "unsecured loans"])
+    trade_payables = _pick(liab_map, ["sundry creditors"])
+    other_curr_liab = round(max(0.0, bs.get("liabilities_total", 0.0) - (share_capital + reserves + long_term_borrowings + trade_payables)), 2)
+
+    ppe_fixed_assets = _pick(asset_map, ["fixed assets"])
+    investments = _pick(asset_map, ["investments"])
+    inventories = _pick(asset_map, ["stock-in-hand", "closing stock"])
+    trade_receivables = _pick(asset_map, ["sundry debtors"])
+    cash_and_bank = _pick(asset_map, ["cash-in-hand", "bank accounts", "bank od a/c"])
+    other_curr_assets = round(max(0.0, bs.get("assets_total", 0.0) - (ppe_fixed_assets + investments + inventories + trade_receivables + cash_and_bank)), 2)
+
+    rev_ops = _pick(inc_map, ["sales accounts", "direct incomes"])
+    other_inc = _pick(inc_map, ["indirect incomes"])
+    purchases = _pick(exp_map, ["purchase accounts"])
+    direct_exp = _pick(exp_map, ["direct expenses"])
+    indirect_exp = _pick(exp_map, ["indirect expenses"])
+    total_inc = round(pnl.get("incomes_total", 0.0), 2)
+    total_exp = round(pnl.get("expenses_total", 0.0), 2)
+
+    return {
+        "company": bs.get("company") or pnl.get("company") or "",
+        "from_date": bs.get("from_date") or from_date,
+        "to_date": bs.get("to_date") or to_date,
+        "balance_sheet": [
+            ("I. EQUITY AND LIABILITIES", None, True),
+            ("1. Shareholders' Funds", None, True),
+            ("  (a) Share Capital / Proprietor Capital", share_capital, False),
+            ("  (b) Reserves & Surplus (incl. P&L)", reserves, False),
+            ("2. Non-Current Liabilities", None, True),
+            ("  (a) Long-Term Borrowings", long_term_borrowings, False),
+            ("3. Current Liabilities", None, True),
+            ("  (a) Trade Payables (Sundry Creditors)", trade_payables, False),
+            ("  (b) Other Current Liabilities & Provisions", other_curr_liab, False),
+            ("TOTAL EQUITY AND LIABILITIES", round(bs.get("liabilities_total", 0.0), 2), True),
+            ("II. ASSETS", None, True),
+            ("1. Non-Current Assets", None, True),
+            ("  (a) Property, Plant & Equipment (Fixed Assets)", ppe_fixed_assets, False),
+            ("  (b) Non-Current Investments", investments, False),
+            ("2. Current Assets", None, True),
+            ("  (a) Inventories (Stock-in-Hand)", inventories, False),
+            ("  (b) Trade Receivables (Sundry Debtors)", trade_receivables, False),
+            ("  (c) Cash and Cash Equivalents", cash_and_bank, False),
+            ("  (d) Short-Term Loans, Advances & Other Assets", other_curr_assets, False),
+            ("TOTAL ASSETS", round(bs.get("assets_total", 0.0), 2), True),
+        ],
+        "pnl": [
+            ("I. Revenue from Operations (Sales & Direct Incomes)", rev_ops, False),
+            ("II. Other Income (Indirect Incomes)", other_inc, False),
+            ("III. Total Income (I + II)", total_inc, True),
+            ("IV. Expenses", None, True),
+            ("  (a) Cost of Materials / Purchases", purchases, False),
+            ("  (b) Direct Expenses", direct_exp, False),
+            ("  (c) Employee, Admin & Other Indirect Expenses", indirect_exp, False),
+            ("Total Expenses (IV)", total_exp, True),
+            ("V. Profit / (Loss) Before Tax (III - IV)", round(total_inc - total_exp, 2), True),
+        ],
+    }
+
+
+@router.get("/schedule3")
+def get_schedule3(from_date: Optional[str] = None, to_date: Optional[str] = None):
+    fys = get_available_fys()
+    f_date = (from_date or fys[0]["from_date"]).strip()
+    t_date = (to_date or fys[0]["to_date"]).strip()
+    data = _build_schedule3_data(f_date, t_date)
+    return {
+        "company": data["company"],
+        "from_date": data["from_date"],
+        "to_date": data["to_date"],
+        "balance_sheet": [{"particulars": p, "amount": a, "is_header": h} for p, a, h in data["balance_sheet"]],
+        "pnl": [{"particulars": p, "amount": a, "is_header": h} for p, a, h in data["pnl"]],
+    }
+
+
+@router.get("/schedule3/excel")
+def export_schedule3_excel(from_date: Optional[str] = None, to_date: Optional[str] = None):
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill
+
+    fys = get_available_fys()
+    f_date = (from_date or fys[0]["from_date"]).strip()
+    t_date = (to_date or fys[0]["to_date"]).strip()
+    data = _build_schedule3_data(f_date, t_date)
+
+    wb = openpyxl.Workbook()
+    bold = Font(bold=True)
+    hdr_fill = PatternFill(start_color="F3F4F6", end_color="F3F4F6", fill_type="solid")
+
+    ws_bs = wb.active
+    ws_bs.title = "Schedule III Balance Sheet"
+    ws_bs.append([f"{data['company']} — Schedule III Balance Sheet (As at {_dmy(data['to_date'])})"])
+    ws_bs[1][0].font = bold
+    ws_bs.append(["Particulars", "Amount (INR)"])
+    for c in ws_bs[2]:
+        c.font = bold
+        c.fill = hdr_fill
+    for p, a, is_hdr in data["balance_sheet"]:
+        ws_bs.append([p, "" if a is None else a])
+        if is_hdr:
+            for c in ws_bs[ws_bs.max_row]:
+                c.font = bold
+
+    ws_pl = wb.create_sheet("Schedule III P&L")
+    ws_pl.append([f"{data['company']} — Schedule III Statement of P&L ({_dmy(data['from_date'])} to {_dmy(data['to_date'])})"])
+    ws_pl[1][0].font = bold
+    ws_pl.append(["Particulars", "Amount (INR)"])
+    for c in ws_pl[2]:
+        c.font = bold
+        c.fill = hdr_fill
+    for p, a, is_hdr in data["pnl"]:
+        ws_pl.append([p, "" if a is None else a])
+        if is_hdr:
+            for c in ws_pl[ws_pl.max_row]:
+                c.font = bold
+
+    _autofit_wb(wb)
+    out = io.BytesIO()
+    wb.save(out)
+    filename = f"Schedule_III_Report_{_dmy(data['from_date'])}_to_{_dmy(data['to_date'])}.xlsx"
+    return Response(
+        content=out.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+def _compute_ratios_data(from_date: str, to_date: str) -> dict:
+    bs = fetch_tally_balance_sheet(from_date=from_date, to_date=to_date)
+    pnl = fetch_tally_pnl(from_date=from_date, to_date=to_date)
+    liab_map = _sum_group_map(bs.get("liabilities_tree") or bs.get("liabilities") or [])
+    asset_map = _sum_group_map(bs.get("assets_tree") or bs.get("assets") or [])
+    inc_map = _sum_group_map(pnl.get("incomes_tree") or pnl.get("incomes") or [])
+
+    curr_assets = asset_map.get("current assets", 0.0)
+    curr_liab = liab_map.get("current liabilities", 0.0)
+    debt = liab_map.get("loans (liability)", 0.0)
+    equity = liab_map.get("capital account", 0.0)
+    inventory = asset_map.get("stock-in-hand", 0.0)
+    debtors = asset_map.get("sundry debtors", 0.0)
+    creditors = liab_map.get("sundry creditors", 0.0)
+    cash_bank = round(asset_map.get("cash-in-hand", 0.0) + asset_map.get("bank accounts", 0.0), 2)
+    sales = inc_map.get("sales accounts", 0.0) or pnl.get("incomes_total", 0.0)
+    net_profit = round(float(pnl.get("incomes_total", 0.0)) - float(pnl.get("expenses_total", 0.0)), 2)
+
+    return {
+        "company": bs.get("company") or "",
+        "from_date": bs.get("from_date") or from_date,
+        "to_date": bs.get("to_date") or to_date,
+        "ratios": [
+            {"metric": "Working Capital (Current Assets - Current Liabilities)", "value": round(curr_assets - curr_liab, 2), "unit": "INR"},
+            {"metric": "Current Ratio (Current Assets / Current Liabilities)", "value": round(curr_assets / curr_liab, 2) if curr_liab else 0.0, "unit": "x"},
+            {"metric": "Quick Ratio ((Current Assets - Stock) / Current Liabilities)", "value": round((curr_assets - inventory) / curr_liab, 2) if curr_liab else 0.0, "unit": "x"},
+            {"metric": "Debt-to-Equity Ratio (Loans / Capital)", "value": round(debt / equity, 2) if equity else 0.0, "unit": "x"},
+            {"metric": "Net Profit Margin (%)", "value": round((net_profit / sales) * 100.0, 2) if sales else 0.0, "unit": "%"},
+            {"metric": "Cash & Bank Balance", "value": cash_bank, "unit": "INR"},
+            {"metric": "Sundry Debtors (Receivables)", "value": debtors, "unit": "INR"},
+            {"metric": "Sundry Creditors (Payables)", "value": creditors, "unit": "INR"},
+            {"metric": "Closing Stock-in-Hand", "value": inventory, "unit": "INR"},
+            {"metric": "Net Profit / (Loss)", "value": net_profit, "unit": "INR"},
+        ],
+    }
+
+
+@router.get("/financial-ratios")
+def get_financial_ratios(from_date: Optional[str] = None, to_date: Optional[str] = None):
+    fys = get_available_fys()
+    f_date = (from_date or fys[0]["from_date"]).strip()
+    t_date = (to_date or fys[0]["to_date"]).strip()
+    return _compute_ratios_data(f_date, t_date)
+
+
+@router.get("/financial-ratios/excel")
+def export_financial_ratios_excel(from_date: Optional[str] = None, to_date: Optional[str] = None):
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill
+
+    fys = get_available_fys()
+    f_date = (from_date or fys[0]["from_date"]).strip()
+    t_date = (to_date or fys[0]["to_date"]).strip()
+    data = _compute_ratios_data(f_date, t_date)
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Financial Ratios"
+    bold = Font(bold=True)
+    hdr_fill = PatternFill(start_color="F3F4F6", end_color="F3F4F6", fill_type="solid")
+    ws.append(["Company", data["company"], "Period", f"{_dmy(data['from_date'])} to {_dmy(data['to_date'])}"])
+    ws.append([])
+    ws.append(["Ratio / Financial Health Metric", "Value", "Unit"])
+    for c in ws[3]:
+        c.font = bold
+        c.fill = hdr_fill
+    for r in data["ratios"]:
+        ws.append([r["metric"], r["value"], r["unit"]])
+    _autofit_wb(wb)
+    out = io.BytesIO()
+    wb.save(out)
+    filename = f"Financial_Ratios_{_dmy(data['from_date'])}_to_{_dmy(data['to_date'])}.xlsx"
+    return Response(
+        content=out.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/tds-summary/excel")
+def export_tds_summary_excel(from_date: Optional[str] = None, to_date: Optional[str] = None, db: Session = Depends(get_db)):
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill
+
+    data = get_tds_summary(from_date=from_date, to_date=to_date, db=db)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "TDS 194C & 194Q"
+    bold = Font(bold=True)
+    hdr_fill = PatternFill(start_color="F3F4F6", end_color="F3F4F6", fill_type="solid")
+    ws.append(["Vendor / Party", "Total Purchase Value (INR)", "Applicable TDS Section", "Estimated TDS (INR)"])
+    _style_sheet(ws, bold, hdr_fill)
+    for r in data.get("flagged_vendors") or []:
+        ws.append([r["vendor_name"], r["total_value"], r["applicable_sections"], r["estimated_tds"]])
+    ws.append(["TOTAL ESTIMATED TDS", "", "", data.get("total_estimated_tds", 0)])
+    for c in ws[ws.max_row]:
+        c.font = bold
+    _autofit_wb(wb)
+    out = io.BytesIO()
+    wb.save(out)
+    filename = f"TDS_Summary_{_dmy(data['from_date'])}_to_{_dmy(data['to_date'])}.xlsx"
+    return Response(
+        content=out.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/ageing/excel")
+def export_ageing_excel(from_date: Optional[str] = None, to_date: Optional[str] = None):
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill
+
+    fys = get_available_fys()
+    f_date = (from_date or fys[0]["from_date"]).strip()
+    t_date = (to_date or fys[0]["to_date"]).strip()
+    try:
+        out_data = fetch_tally_outstanding(from_date=f_date, to_date=t_date)
+    except Exception:
+        out_data = {"receivables": [], "payables": []}
+
+    wb = openpyxl.Workbook()
+    bold = Font(bold=True)
+    hdr_fill = PatternFill(start_color="F3F4F6", end_color="F3F4F6", fill_type="solid")
+
+    ws1 = wb.active
+    ws1.title = "Receivables (Debtors)"
+    ws1.append(["Party Name", "Due Amount (INR)"])
+    _style_sheet(ws1, bold, hdr_fill)
+    for r in out_data.get("receivables") or []:
+        ws1.append([r.get("party_name") or r.get("name") or "", r.get("amount") or r.get("due") or 0])
+
+    ws2 = wb.create_sheet("Payables (Creditors)")
+    ws2.append(["Party Name", "Due Amount (INR)"])
+    _style_sheet(ws2, bold, hdr_fill)
+    for r in out_data.get("payables") or []:
+        ws2.append([r.get("party_name") or r.get("name") or "", r.get("amount") or r.get("due") or 0])
+
+    _autofit_wb(wb)
+    out = io.BytesIO()
+    wb.save(out)
+    filename = f"Receivables_Payables_Due_{_dmy(f_date)}_to_{_dmy(t_date)}.xlsx"
     return Response(
         content=out.getvalue(),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

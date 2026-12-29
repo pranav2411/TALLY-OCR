@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, FileSpreadsheet, Printer, RefreshCw, Scale }
 import { apiFetch, formatDateDMY, formatINR, triggerFileDownload } from "@/lib/api";
 import DateInput from "@/components/DateInput";
 import { StatementSkeleton } from "@/components/Skeleton";
+import { useUiDialog } from "@/components/UiDialogProvider";
 
 function buildDynamicFys(startYear = 2018) {
   const now = new Date();
@@ -31,8 +32,12 @@ function TreeNodeList({ nodes, expanded, groupLedgers, onToggle, depth = 0 }) {
           onClick={() => hasChildren && onToggle(node.name)}
           style={{ paddingLeft: `${16 + depth * 18}px` }}
           className={`flex items-center justify-between pr-4 py-2 text-xs ${
-            hasChildren ? "cursor-pointer hover:bg-background/80" : ""
-          } ${depth === 0 ? "font-semibold text-foreground bg-background/40" : "text-foreground/85"}`}
+            hasChildren ? "cursor-pointer hover:bg-orange-100/70" : ""
+          } ${
+            depth === 0
+              ? "bg-orange-50/90 border-l-2 border-l-[#F97316] font-semibold text-foreground"
+              : "bg-orange-50/40 border-l-2 border-l-orange-200 text-foreground/90"
+          }`}
         >
           <span className="inline-flex items-center gap-1.5">
             {hasChildren ? (
@@ -42,7 +47,7 @@ function TreeNodeList({ nodes, expanded, groupLedgers, onToggle, depth = 0 }) {
             )}
             <span>{node.name}</span>
           </span>
-          <span className="font-mono">{node.amount ? formatINR(node.amount) : "-"}</span>
+          <span className="font-mono">{Number(node.amount || 0) !== 0 ? formatINR(node.amount) : ""}</span>
         </div>
         {hasChildren && isOpen && (
           <div className="divide-y divide-border/40">
@@ -65,6 +70,7 @@ function collectGroupNames(nodes, acc = {}) {
 }
 
 export default function BalanceSheetTab() {
+  const { showAlert, showToast } = useUiDialog();
   const defaultFys = buildDynamicFys();
   const [fys, setFys] = useState(defaultFys);
   const [selectedFy, setSelectedFy] = useState(defaultFys[0].label);
@@ -86,6 +92,7 @@ export default function BalanceSheetTab() {
       if (Array.isArray(res?.available_fys) && res.available_fys.length) {
         setFys(res.available_fys);
       }
+      showToast(`Balance Sheet loaded (${formatDateDMY(f)} to ${formatDateDMY(t)})`);
     } catch (e) {
       setData({ error: e.message, liabilities: [], assets: [], liabilities_tree: [], assets_tree: [], liabilities_total: 0, assets_total: 0 });
     } finally {
@@ -155,7 +162,7 @@ export default function BalanceSheetTab() {
     try {
       await triggerFileDownload(url, `Balance_Sheet_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.xlsx`);
     } catch (err) {
-      alert(err?.message || "Excel download failed");
+      showAlert(err?.message || "Excel download failed", "Download Failed");
     }
   }
 

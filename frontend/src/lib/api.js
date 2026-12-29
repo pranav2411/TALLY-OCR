@@ -39,6 +39,12 @@ export function formatDateDMY(val) {
 }
 
 
+export function emitToast(message, type = "success") {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("tally-toast", { detail: { message, type } }));
+  }
+}
+
 export async function triggerFileDownload(pathOrUrl, fallbackFilename = "export.xlsx") {
   const url = pathOrUrl.startsWith("http") ? pathOrUrl : `${API_BASE}${pathOrUrl}`;
   const res = await fetch(url);
@@ -65,6 +71,7 @@ export async function triggerFileDownload(pathOrUrl, fallbackFilename = "export.
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
+  emitToast(`Saved ${filename} to Downloads`);
   return filename;
 }
 
@@ -75,6 +82,6 @@ export async function downloadModuleExcel(moduleName) {
       `${moduleName}.xlsx`
     );
   } catch (err) {
-    alert(err?.message || "Excel download failed");
+    emitToast(err?.message || "Excel download failed", "error");
   }
 }

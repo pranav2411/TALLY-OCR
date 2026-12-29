@@ -63,17 +63,67 @@ export default function GstrReportsTab() {
 
   const [reconciling, setReconciling] = useState(false);
   const [reconData, setReconData] = useState(null);
+  const [gstStatusData, setGstStatusData] = useState(null);
+  const [gstStatusFilter, setGstStatusFilter] = useState("ALL");
+  const [gstSearch, setGstSearch] = useState("");
+  const [singleGstinInput, setSingleGstinInput] = useState("");
+  const [singleGstinResult, setSingleGstinResult] = useState(null);
+  const [checkingStatus, setCheckingStatus] = useState(false);
 
   async function loadGst(f = fromDate, t = toDate) {
     setLoading(true);
     try {
       const qs = `from_date=${encodeURIComponent(f)}&to_date=${encodeURIComponent(t)}`;
-      const res = await apiFetch(`/api/ca/gst-return?${qs}`);
+      const [res, st] = await Promise.all([
+        apiFetch(`/api/ca/gst-return?${qs}`),
+        apiFetch(`/api/ca/gst-status?${qs}`),
+      ]);
       setGst(res);
+      setGstStatusData(st);
+      showToast(`Loaded GSTR data (${formatDateDMY(f)} to ${formatDateDMY(t)})`);
     } catch (err) {
-      showAlert("GSTR Load Error", err.message);
+      showAlert(err.message, "GSTR Load Error");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function checkAllGstStatus() {
+    setCheckingStatus(true);
+    try {
+      const qs = `from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`;
+      const st = await apiFetch(`/api/ca/gst-status?${qs}`);
+      setGstStatusData(st);
+      showToast(`Checked ${st.total || 0} invoices: ${st.valid_count || 0} valid GSTIN`);
+    } catch (err) {
+      showAlert(err.message, "GST Status Error");
+    } finally {
+      setCheckingStatus(false);
+    }
+  }
+
+  async function checkSingleGstin(gstinVal = singleGstinInput) {
+    const g = (gstinVal || "").trim();
+    if (!g) {
+      showAlert("Enter a 15-digit GSTIN to check.", "GSTIN Check");
+      return;
+    }
+    try {
+      const res = await apiFetch(`/api/ca/gst-status?gstin=${encodeURIComponent(g)}`);
+      setSingleGstinResult(res?.single_check || null);
+      showToast(res?.single_check?.valid ? `Valid GSTIN (${res.single_check.state})` : res?.single_check?.reason || "Invalid GSTIN", res?.single_check?.valid ? "success" : "error");
+    } catch (err) {
+      showAlert(err.message, "GSTIN Check Error");
+    }
+  }
+
+  async function exportGstStatusExcel() {
+    try {
+      const qs = `from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}&status_filter=${encodeURIComponent(gstStatusFilter)}`;
+      await triggerFileDownload(`/api/ca/gst-status/excel?${qs}`, `GST_Status_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.xlsx`);
+      showToast("GST Status Excel saved to Downloads");
+    } catch (err) {
+      showAlert(err.message, "Export Failed");
     }
   }
 
@@ -241,11 +291,25 @@ export default function GstrReportsTab() {
           </div>
           <div>
             <label className="block text-[10px] font-mono text-gray-500 mb-1">FROM</label>
-            <DateInput value={fromDate} onChange={setFromDate} className="w-36" />
+            <DateInput
+              value={fromDate}
+              onChange={(e) => {
+                setSelectedFy("CUSTOM");
+                setFromDate(e.target.value);
+              }}
+              className="w-36 border border-gray-300 px-2.5 py-1.5 text-xs font-mono bg-white"
+            />
           </div>
           <div>
             <label className="block text-[10px] font-mono text-gray-500 mb-1">TO</label>
-            <DateInput value={toDate} onChange={setToDate} className="w-36" />
+            <DateInput
+              value={toDate}
+              onChange={(e) => {
+                setSelectedFy("CUSTOM");
+                setToDate(e.target.value);
+              }}
+              className="w-36 border border-gray-300 px-2.5 py-1.5 text-xs font-mono bg-white"
+            />
           </div>
           <button
             onClick={() => loadGst(fromDate, toDate)}
@@ -371,7 +435,8 @@ export default function GstrReportsTab() {
               { id: "gstr1", label: `GSTR-1 (${(gst.gstr1?.b2b_count || 0) + (gst.gstr1?.b2c_count || 0)})` },
               { id: "gstr2b_register", label: `Purchase ITC Register (${gst.gstr2b_register?.invoice_count || 0})` },
               { id: "hsn", label: `HSN Summary (${(gst.gstr1?.hsn_summary || []).length})` },
-              ...(reconData ? [{ id: "reconcile", label: "GSTR-2B Reconciliation" }] : []),
+              { id: "gst_status", label: `GST Status (${gstStatusData?.total || 0})` },
+              { id: "reconcile", label: "GSTR-2B Reconciliation" },
             ].map((t) => (
               <button
                 key={t.id}
@@ -525,7 +590,141 @@ export default function GstrReportsTab() {
               </div>
             )}
 
-            {previewTab === "reconcile" && reconData && (
+            {previewTab === "gst_status" && (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-gray-50 border border-gray-200 p-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={singleGstinInput}
+                      onChange={(e) => setSingleGstinInput(e.target.value.toUpperCase())}
+                      placeholder="Check single 15-digit GSTIN..."
+                      className="border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-mono w-56"
+                    />
+                    <button
+                      onClick={() => checkSingleGstin(singleGstinInput)}
+                      className="bg-black text-white px-3 py-1.5 text-xs font-mono hover:bg-gray-800"
+                    >
+                      CHECK ONE
+                    </button>
+                    {singleGstinResult && (
+                      <span className={`text-xs font-mono px-2 py-1 border ${singleGstinResult.valid ? "bg-emerald-50 border-emerald-300 text-emerald-800" : "bg-red-50 border-red-300 text-red-800"}`}>
+                        {singleGstinResult.status}: {singleGstinResult.reason} {singleGstinResult.state ? `(${singleGstinResult.state})` : ""}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={gstSearch}
+                      onChange={(e) => setGstSearch(e.target.value)}
+                      placeholder="Search party / invoice..."
+                      className="border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-mono w-44"
+                    />
+                    <select
+                      value={gstStatusFilter}
+                      onChange={(e) => setGstStatusFilter(e.target.value)}
+                      className="border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-mono"
+                    >
+                      <option value="ALL">All Status ({gstStatusData?.total || 0})</option>
+                      <option value="VALID">Valid GSTIN ({gstStatusData?.valid_count || 0})</option>
+                      <option value="MISSING">Missing GSTIN ({gstStatusData?.missing_count || 0})</option>
+                      <option value="INVALID">Invalid GSTIN ({gstStatusData?.invalid_count || 0})</option>
+                      <option value="SYNCED">Tally Synced ({gstStatusData?.synced_count || 0})</option>
+                      <option value="PENDING_SYNC">Pending Tally Sync</option>
+                    </select>
+                    <button
+                      onClick={checkAllGstStatus}
+                      disabled={checkingStatus}
+                      className="border border-gray-300 bg-white px-3 py-1.5 text-xs font-mono hover:bg-gray-100"
+                    >
+                      {checkingStatus ? "CHECKING..." : "CHECK ALL"}
+                    </button>
+                    <button
+                      onClick={exportGstStatusExcel}
+                      className="border border-gray-300 bg-white px-3 py-1.5 text-xs font-mono flex items-center gap-1 hover:bg-gray-100"
+                    >
+                      <Download className="w-3.5 h-3.5" /> EXCEL
+                    </button>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto max-h-96 overflow-y-auto">
+                  <table className="w-full text-xs">
+                    <thead className="bg-gray-50 font-mono text-[10px] text-gray-500 border-b border-gray-200">
+                      <tr>
+                        <th className="p-2 text-left">TYPE</th>
+                        <th className="p-2 text-left">INVOICE</th>
+                        <th className="p-2 text-left">DATE</th>
+                        <th className="p-2 text-left">PARTY</th>
+                        <th className="p-2 text-left">GSTIN</th>
+                        <th className="p-2 text-left">GST STATUS</th>
+                        <th className="p-2 text-left">TALLY</th>
+                        <th className="p-2 text-right">TOTAL</th>
+                        <th className="p-2 text-right">ACTION</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {(gstStatusData?.rows || [])
+                        .filter((r) => {
+                          if (gstStatusFilter === "VALID" && !r.gst_valid) return false;
+                          if (gstStatusFilter === "MISSING" && r.gst_status !== "MISSING") return false;
+                          if (gstStatusFilter === "INVALID" && (r.gst_valid || r.gst_status === "MISSING")) return false;
+                          if (gstStatusFilter === "SYNCED" && !r.tally_synced) return false;
+                          if (gstStatusFilter === "PENDING_SYNC" && r.tally_synced) return false;
+                          const q = gstSearch.trim().toLowerCase();
+                          if (q && !r.party_name.toLowerCase().includes(q) && !r.gstin.toLowerCase().includes(q) && !r.invoice_number.toLowerCase().includes(q)) return false;
+                          return true;
+                        })
+                        .map((r, i) => (
+                          <tr key={i}>
+                            <td className="p-2 font-mono">{r.category}</td>
+                            <td className="p-2 font-mono">{r.invoice_number}</td>
+                            <td className="p-2 font-mono">{formatDateDMY(r.date)}</td>
+                            <td className="p-2">{r.party_name}</td>
+                            <td className="p-2 font-mono">{r.gstin || "-"}</td>
+                            <td className="p-2 font-mono">
+                              <span className={`px-1.5 py-0.5 text-[10px] border ${
+                                r.gst_valid ? "bg-emerald-50 border-emerald-300 text-emerald-800" :
+                                r.gst_status === "MISSING" ? "bg-amber-50 border-amber-300 text-amber-800" :
+                                "bg-red-50 border-red-300 text-red-800"
+                              }`}>
+                                {r.gst_status}{r.state ? ` (${r.state})` : ""}
+                              </span>
+                            </td>
+                            <td className="p-2 font-mono">{r.tally_synced ? "SYNCED" : "PENDING"}</td>
+                            <td className="p-2 text-right font-mono">₹{formatINR(r.total)}</td>
+                            <td className="p-2 text-right">
+                              <button
+                                onClick={() => {
+                                  setSingleGstinInput(r.gstin || "");
+                                  checkSingleGstin(r.gstin || "");
+                                }}
+                                className="border border-gray-300 px-2 py-0.5 text-[10px] font-mono hover:bg-gray-100"
+                              >
+                                CHECK
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {previewTab === "reconcile" && (
+              !reconData ? (
+                <div className="p-8 text-center space-y-2 border border-dashed border-gray-300">
+                  <div className="text-sm font-semibold text-gray-800">Upload your GST Portal GSTR-2B file (.xlsx or .json)</div>
+                  <div className="text-xs text-gray-500">Compare portal invoices against your Books/Tally purchases to find mismatches and missing ITC.</div>
+                  <label className="inline-flex cursor-pointer bg-black text-white px-4 py-2 text-xs font-mono items-center gap-1.5 hover:bg-gray-800 mt-2">
+                    <Upload className="w-3.5 h-3.5" />
+                    {reconciling ? "RECONCILING..." : "SELECT GSTR-2B FILE"}
+                    <input type="file" accept=".xlsx,.json" onChange={handlePortalGstr2bUpload} className="hidden" />
+                  </label>
+                </div>
+              ) : (
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap gap-3 text-xs font-mono">
@@ -584,6 +783,7 @@ export default function GstrReportsTab() {
                   </table>
                 </div>
               </div>
+              )
             )}
           </div>
         </div>

@@ -17,7 +17,7 @@ function buildFys(startYear = 2018) {
 }
 
 export default function CASuiteTab() {
-  const { showAlert } = useUiDialog();
+  const { showAlert, showToast } = useUiDialog();
   const fys = buildFys();
   const [subTab, setSubTab] = useState("pnl_tb");
   const [selectedFy, setSelectedFy] = useState(fys[0].label);
@@ -30,6 +30,8 @@ export default function CASuiteTab() {
   const [gst, setGst] = useState(null);
   const [tds, setTds] = useState(null);
   const [brs, setBrs] = useState(null);
+  const [schedule3, setSchedule3] = useState(null);
+  const [ratios, setRatios] = useState(null);
   const [brsUploading, setBrsUploading] = useState(false);
   const [pnlExpanded, setPnlExpanded] = useState({});
   const [tbExpanded, setTbExpanded] = useState({});
@@ -48,11 +50,31 @@ export default function CASuiteTab() {
         setGst(await apiFetch(`/api/ca/gst-return?${qs}`));
       } else if (tab === "tds") {
         setTds(await apiFetch(`/api/ca/tds-summary?${qs}`));
+      } else if (tab === "schedule3") {
+        const [s3, rat] = await Promise.all([
+          apiFetch(`/api/ca/schedule3?${qs}`),
+          apiFetch(`/api/ca/financial-ratios?${qs}`),
+        ]);
+        setSchedule3(s3);
+        setRatios(rat);
       }
+      showToast(`Loaded CA data (${formatDateDMY(f)} to ${formatDateDMY(t)})`);
     } catch (e) {
       await showAlert(e.message, "CA Suite Error");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function downloadCaFile(ep, fallbackName, label) {
+    try {
+      await triggerFileDownload(
+        `${ep}?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`,
+        fallbackName
+      );
+      showToast(`Saved ${label} to Downloads`);
+    } catch (err) {
+      showAlert(err.message, "Download Failed");
     }
   }
 
@@ -156,13 +178,17 @@ export default function CASuiteTab() {
           <div
             onClick={() => hasKids && toggleFn(node.name)}
             style={{ paddingLeft: `${12 + depth * 16}px` }}
-            className={`flex justify-between pr-3 py-1.5 text-xs ${hasKids ? "cursor-pointer hover:bg-background/80" : ""} ${depth === 0 ? "font-semibold text-foreground bg-background/40" : "text-foreground/85"}`}
+            className={`flex justify-between pr-3 py-1.5 text-xs ${hasKids ? "cursor-pointer hover:bg-orange-100/70" : ""} ${
+              depth === 0
+                ? "bg-orange-50/90 border-l-2 border-l-[#F97316] font-semibold text-foreground"
+                : "bg-orange-50/40 border-l-2 border-l-orange-200 text-foreground/90"
+            }`}
           >
             <span className="inline-flex items-center gap-1.5">
               {hasKids ? (isOpen ? <ChevronDown className="h-3.5 w-3.5 text-accent" /> : <ChevronRight className="h-3.5 w-3.5 text-muted" />) : <span className="inline-block w-3.5" />}
               <span>{node.name}</span>
             </span>
-            <span className="font-mono">{node.amount ? formatINR(node.amount) : "-"}</span>
+            <span className="font-mono">{Number(node.amount || 0) !== 0 ? formatINR(node.amount) : ""}</span>
           </div>
           {hasKids && isOpen && <div className="divide-y divide-border/40">{renderAmtTree(childList, expandedMap, toggleFn, depth + 1)}</div>}
         </div>
@@ -182,16 +208,21 @@ export default function CASuiteTab() {
         <tr
           key={`${n.name}-${depth}-${i}`}
           onClick={() => hasKids && toggleTbGroup(n.name)}
-          className={`${hasKids ? "cursor-pointer hover:bg-background/80" : ""} ${depth === 0 ? "font-semibold bg-background/30" : ""}`}
+          className={`${hasKids ? "cursor-pointer hover:bg-orange-100/70" : ""} ${
+            depth === 0 ? "bg-orange-50/90 font-semibold text-foreground" : "bg-orange-50/40 text-foreground/90"
+          }`}
         >
-          <td style={{ paddingLeft: `${12 + depth * 16}px` }} className="pr-3 py-1.5">
+          <td
+            style={{ paddingLeft: `${12 + depth * 16}px` }}
+            className={`pr-3 py-1.5 border-l-2 ${depth === 0 ? "border-l-[#F97316]" : "border-l-orange-200"}`}
+          >
             <span className="inline-flex items-center gap-1.5">
               {hasKids ? (isOpen ? <ChevronDown className="h-3.5 w-3.5 text-accent" /> : <ChevronRight className="h-3.5 w-3.5 text-muted" />) : <span className="inline-block w-3.5" />}
               <span>{n.name}</span>
             </span>
           </td>
-          <td className="px-3 py-1.5 text-right font-mono">{n.debit ? formatINR(n.debit) : "-"}</td>
-          <td className="px-3 py-1.5 text-right font-mono">{n.credit ? formatINR(n.credit) : "-"}</td>
+          <td className="px-3 py-1.5 text-right font-mono">{Number(n.debit || 0) !== 0 ? formatINR(n.debit) : ""}</td>
+          <td className="px-3 py-1.5 text-right font-mono">{Number(n.credit || 0) !== 0 ? formatINR(n.credit) : ""}</td>
         </tr>
       );
       if (hasKids && isOpen) {
@@ -275,6 +306,13 @@ export default function CASuiteTab() {
             </button>
             <button
               type="button"
+              onClick={() => downloadCaFile("/api/ca/schedule3/excel", `Schedule_III_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.xlsx`, "Schedule III Excel")}
+              className="inline-flex items-center gap-1.5 border border-foreground bg-background px-3.5 py-2 font-mono text-xs font-medium text-foreground hover:bg-foreground hover:text-surface"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" /> SCHEDULE III (.XLSX)
+            </button>
+            <button
+              type="button"
               onClick={downloadAuditPack}
               className="inline-flex items-center gap-1.5 border border-emerald-600 bg-emerald-50 px-3.5 py-2 font-mono text-xs font-medium text-emerald-800 hover:bg-emerald-700 hover:text-white"
             >
@@ -286,6 +324,7 @@ export default function CASuiteTab() {
         <div className="mt-3 flex flex-wrap gap-2">
           {[
             { id: "pnl_tb", label: "P&L & Trial Balance" },
+            { id: "schedule3", label: "Schedule III & CA Reports" },
             { id: "gst", label: "GSTR-1 & GSTR-3B" },
             { id: "tds", label: "TDS / 194C / 194Q Tracker" },
             { id: "brs", label: "Bank Reconciliation (BRS)" },
@@ -305,6 +344,74 @@ export default function CASuiteTab() {
           ))}
         </div>
       </div>
+
+      {subTab === "schedule3" && (
+        <div className="space-y-6">
+          <div className="border border-border bg-surface p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+              <div>
+                <h4 className="font-mono text-xs font-semibold uppercase tracking-wider text-foreground">
+                  CA &amp; Accountant Reports ({formatDateDMY(fromDate)} to {formatDateDMY(toDate)})
+                </h4>
+                <p className="mt-0.5 font-mono text-[11px] text-muted">
+                  One-click Excel exports for statutory audit, Schedule III reporting, financial ratios, TDS &amp; ageing.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => downloadCaFile("/api/ca/schedule3/excel", `Schedule_III_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.xlsx`, "Schedule III Report")} className="inline-flex items-center gap-1.5 bg-foreground px-3 py-1.5 font-mono text-xs text-surface hover:bg-accent"><Download className="h-3.5 w-3.5" /> SCHEDULE III (.XLSX)</button>
+                <button type="button" onClick={() => downloadCaFile("/api/ca/financial-ratios/excel", `Financial_Ratios_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.xlsx`, "Financial Ratios")} className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-1.5 font-mono text-xs hover:border-foreground"><Download className="h-3.5 w-3.5" /> RATIOS (.XLSX)</button>
+                <button type="button" onClick={() => downloadCaFile("/api/ca/tds-summary/excel", `TDS_Summary_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.xlsx`, "TDS 194C/194Q Report")} className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-1.5 font-mono text-xs hover:border-foreground"><Download className="h-3.5 w-3.5" /> TDS 194C/194Q (.XLSX)</button>
+                <button type="button" onClick={() => downloadCaFile("/api/ca/ageing/excel", `Receivables_Payables_Due_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.xlsx`, "Receivables & Payables Due")} className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-1.5 font-mono text-xs hover:border-foreground"><Download className="h-3.5 w-3.5" /> DEBTORS / CREDITORS (.XLSX)</button>
+              </div>
+            </div>
+
+            {ratios?.ratios?.length > 0 && (
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
+                {ratios.ratios.map((r, i) => (
+                  <div key={i} className="border border-border bg-background p-3">
+                    <div className="font-mono text-[10px] text-muted">{r.metric}</div>
+                    <div className="mt-1 font-mono text-sm font-bold text-foreground">
+                      {r.unit === "INR" ? formatINR(r.value) : `${r.value}${r.unit}`}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <div className="border border-border bg-surface p-5">
+              <h4 className="border-b border-border pb-2 font-mono text-xs font-semibold uppercase">
+                Schedule III — Vertical Balance Sheet
+              </h4>
+              <div className="mt-2 divide-y divide-border/60 text-xs">
+                {(schedule3?.balance_sheet || []).map((row, i) => (
+                  <div key={i} className={`flex justify-between py-1.5 px-2 ${row.is_header ? "bg-orange-50/90 font-semibold text-foreground" : "text-foreground/85"}`}>
+                    <span>{row.particulars}</span>
+                    <span className="font-mono">{row.amount !== null && row.amount !== undefined && row.amount !== 0 ? formatINR(row.amount) : ""}</span>
+                  </div>
+                ))}
+                {!schedule3?.balance_sheet?.length && <div className="py-6 text-center font-mono text-xs text-muted">Click FETCH to load Schedule III Balance Sheet.</div>}
+              </div>
+            </div>
+
+            <div className="border border-border bg-surface p-5">
+              <h4 className="border-b border-border pb-2 font-mono text-xs font-semibold uppercase">
+                Schedule III — Statement of Profit &amp; Loss
+              </h4>
+              <div className="mt-2 divide-y divide-border/60 text-xs">
+                {(schedule3?.pnl || []).map((row, i) => (
+                  <div key={i} className={`flex justify-between py-1.5 px-2 ${row.is_header ? "bg-orange-50/90 font-semibold text-foreground" : "text-foreground/85"}`}>
+                    <span>{row.particulars}</span>
+                    <span className="font-mono">{row.amount !== null && row.amount !== undefined && row.amount !== 0 ? formatINR(row.amount) : ""}</span>
+                  </div>
+                ))}
+                {!schedule3?.pnl?.length && <div className="py-6 text-center font-mono text-xs text-muted">Click FETCH to load Schedule III P&amp;L.</div>}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {subTab === "pnl_tb" && (
         <div className="space-y-6">

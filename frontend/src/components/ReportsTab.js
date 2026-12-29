@@ -4,8 +4,10 @@ import { Download, FileSpreadsheet, FileUp, RefreshCw } from "lucide-react";
 import { apiFetch, formatDateDMY, formatINR, triggerFileDownload } from "@/lib/api";
 import SearchableInput from "@/components/SearchableInput";
 import DateInput from "@/components/DateInput";
+import { useUiDialog } from "@/components/UiDialogProvider";
 
 export default function ReportsTab() {
+  const { showAlert, showToast } = useUiDialog();
   const today = new Date().toISOString().slice(0, 10);
   const monthStart = `${today.slice(0, 7)}-01`;
   const nowDate = new Date();
@@ -122,9 +124,10 @@ export default function ReportsTab() {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
+      showToast(`Saved ${fname} to Downloads`);
     } catch (err) {
       if (setErr) setErr(err.message);
-      else alert(err.message);
+      else showAlert(err.message, "Download Failed");
     } finally {
       if (setBusy) setBusy(false);
     }
@@ -159,7 +162,7 @@ export default function ReportsTab() {
         `Summary_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.pdf`
       );
     } catch (err) {
-      alert(err.message);
+      showAlert(err.message, "Download Failed");
     }
   }
 
@@ -170,7 +173,7 @@ export default function ReportsTab() {
         `Summary_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.xlsx`
       );
     } catch (err) {
-      alert(err.message);
+      showAlert(err.message, "Download Failed");
     }
   }
 
@@ -181,7 +184,7 @@ export default function ReportsTab() {
         `GSTR1_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.json`
       );
     } catch (err) {
-      alert(err.message);
+      showAlert(err.message, "Download Failed");
     }
   }
 
@@ -194,8 +197,9 @@ export default function ReportsTab() {
       fd.append("file", file);
       const res = await apiFetch("/api/reports/gstr2b-reconcile", { method: "POST", body: fd });
       setGstr2b(res);
+      showToast(`Reconciled ${res.portal_count || 0} GSTR-2B invoices`);
     } catch (err) {
-      alert(err.message);
+      showAlert(err.message, "GSTR-2B Reconciliation Error");
     } finally {
       setReconciling(false);
     }

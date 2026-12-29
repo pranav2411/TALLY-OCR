@@ -24,6 +24,15 @@ export default function UiDialogProvider({ children }) {
     }, 3500);
   }, []);
 
+  useEffect(() => {
+    const onToast = (e) => {
+      const detail = e?.detail || {};
+      if (detail.message) showToast(detail.message, detail.type || "success");
+    };
+    window.addEventListener("tally-toast", onToast);
+    return () => window.removeEventListener("tally-toast", onToast);
+  }, [showToast]);
+
   const closeWith = useCallback((result) => {
     const resolve = resolverRef.current;
     resolverRef.current = null;
