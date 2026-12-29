@@ -2883,6 +2883,8 @@ def fetch_tally_group_ledgers(group_name: str, from_date: str = "", to_date: str
             raw_cb = clean_xml_text(cb_m.group(1)).replace(",", "") if cb_m else "0"
             num_m = re.search(r"([-+]?\d*\.?\d+)", raw_cb)
             signed = float(num_m.group(1)) if num_m else 0.0
+        if abs(signed) < 0.01:
+            continue
         out.append({
             "name": name,
             "parent": parent,

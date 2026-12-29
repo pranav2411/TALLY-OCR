@@ -26,6 +26,7 @@ function TreeNodeList({ nodes, expanded, groupLedgers, onToggle, depth = 0 }) {
     const extraLedgers = !node.is_ledger ? (groupLedgers[node.name] || []) : [];
     const childList = [...(node.children || []), ...extraLedgers];
     const hasChildren = !node.is_ledger && (childList.length > 0 || node.can_expand);
+    if (Number(node.amount || 0) === 0 && childList.length === 0) return null;
     const isOpen = Boolean(expanded[node.name]);
     return (
       <div key={`${node.name}-${depth}-${idx}`}>
@@ -237,10 +238,26 @@ export default function BalanceSheetTab() {
             </MagneticButton>
             <MagneticButton
               type="button"
+              onClick={async () => {
+                try {
+                  await triggerFileDownload(
+                    `/api/reports/balance-sheet/pdf?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`,
+                    `Balance_Sheet_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.pdf`
+                  );
+                } catch (err) {
+                  showAlert(err?.message || "PDF download failed", "Download Failed");
+                }
+              }}
+              className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-2 font-mono text-xs text-foreground hover:border-foreground"
+            >
+              <Printer className="h-3.5 w-3.5" /> OFFICIAL PDF
+            </MagneticButton>
+            <MagneticButton
+              type="button"
               onClick={() => window.print()}
               className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-2 font-mono text-xs text-foreground hover:border-foreground"
             >
-              <Printer className="h-3.5 w-3.5" /> PRINT / PDF
+              <Printer className="h-3.5 w-3.5" /> PRINT
             </MagneticButton>
           </div>
         </div>

@@ -36,6 +36,7 @@ export default function CASuiteTab() {
   const [brsUploading, setBrsUploading] = useState(false);
   const [pnlExpanded, setPnlExpanded] = useState({});
   const [tbExpanded, setTbExpanded] = useState({});
+  const [s3Expanded, setS3Expanded] = useState({});
   const [groupLedgers, setGroupLedgers] = useState({});
 
   async function loadSection(tab = subTab, f = fromDate, t = toDate) {
@@ -67,10 +68,10 @@ export default function CASuiteTab() {
     }
   }
 
-  async function downloadCaFile(ep, fallbackName, label) {
+  async function downloadCaFile(ep, fallbackName, label, extraQuery = "") {
     try {
       await triggerFileDownload(
-        `${ep}?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`,
+        `${ep}?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}${extraQuery}`,
         fallbackName
       );
       showToast(`Saved ${label} to Downloads`);
@@ -173,6 +174,7 @@ export default function CASuiteTab() {
       const extraLedgers = !node.is_ledger ? (groupLedgers[node.name] || []) : [];
       const childList = [...(node.children || []), ...extraLedgers];
       const hasKids = !node.is_ledger && (childList.length > 0 || node.can_expand);
+      if (Number(node.amount || 0) === 0 && childList.length === 0) return null;
       const isOpen = Boolean(expandedMap[node.name]);
       return (
         <div key={`${node.name}-${depth}-${i}`}>
@@ -204,6 +206,7 @@ export default function CASuiteTab() {
       const extraLedgers = !n.is_ledger ? (groupLedgers[n.name] || []) : [];
       const childList = [...(n.children || []), ...extraLedgers];
       const hasKids = !n.is_ledger && (childList.length > 0 || n.can_expand);
+      if (Number(n.debit || 0) === 0 && Number(n.credit || 0) === 0 && childList.length === 0) continue;
       const isOpen = Boolean(tbExpanded[n.name]);
       out.push(
         <tr
@@ -360,7 +363,11 @@ export default function CASuiteTab() {
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={() => downloadCaFile("/api/ca/schedule3/excel", `Schedule_III_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.xlsx`, "Schedule III Report")} className="inline-flex items-center gap-1.5 bg-foreground px-3 py-1.5 font-mono text-xs text-surface hover:bg-accent"><Download className="h-3.5 w-3.5" /> SCHEDULE III (.XLSX)</button>
+                <button type="button" onClick={() => {
+                  const exp = encodeURIComponent(Object.keys(s3Expanded).filter((k) => s3Expanded[k]).join(","));
+                  downloadCaFile("/api/ca/schedule3/excel", `Schedule_III_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.xlsx`, "Schedule III Excel", `&expanded=${exp}`);
+                }} className="inline-flex items-center gap-1.5 bg-foreground px-3 py-1.5 font-mono text-xs text-surface hover:bg-accent"><Download className="h-3.5 w-3.5" /> SCHEDULE III (.XLSX)</button>
+                <button type="button" onClick={() => downloadCaFile("/api/ca/schedule3/pdf", `Schedule_III_Official_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.pdf`, "Schedule III Official PDF")} className="inline-flex items-center gap-1.5 border border-foreground bg-background px-3 py-1.5 font-mono text-xs text-foreground hover:bg-foreground hover:text-surface"><Download className="h-3.5 w-3.5" /> OFFICIAL PDF</button>
                 <button type="button" onClick={() => downloadCaFile("/api/ca/financial-ratios/excel", `Financial_Ratios_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.xlsx`, "Financial Ratios")} className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-1.5 font-mono text-xs hover:border-foreground"><Download className="h-3.5 w-3.5" /> RATIOS (.XLSX)</button>
                 <button type="button" onClick={() => downloadCaFile("/api/ca/tds-summary/excel", `TDS_Summary_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.xlsx`, "TDS 194C/194Q Report")} className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-1.5 font-mono text-xs hover:border-foreground"><Download className="h-3.5 w-3.5" /> TDS 194C/194Q (.XLSX)</button>
                 <button type="button" onClick={() => downloadCaFile("/api/ca/ageing/excel", `Receivables_Payables_Due_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.xlsx`, "Receivables & Payables Due")} className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-1.5 font-mono text-xs hover:border-foreground"><Download className="h-3.5 w-3.5" /> DEBTORS / CREDITORS (.XLSX)</button>
@@ -382,35 +389,75 @@ export default function CASuiteTab() {
           </div>
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            <div className="border border-border bg-surface p-5">
-              <h4 className="border-b border-border pb-2 font-mono text-xs font-semibold uppercase">
-                Schedule III — Vertical Balance Sheet
-              </h4>
-              <div className="mt-2 divide-y divide-border/60 text-xs">
-                {(schedule3?.balance_sheet || []).map((row, i) => (
-                  <div key={i} className={`flex justify-between py-1.5 px-2 ${row.is_header ? "bg-orange-50/90 font-semibold text-foreground" : "text-foreground/85"}`}>
-                    <span>{row.particulars}</span>
-                    <span className="font-mono">{row.amount !== null && row.amount !== undefined && row.amount !== 0 ? formatINR(row.amount) : ""}</span>
+            {[
+              { title: "Schedule III — Vertical Balance Sheet", rows: schedule3?.balance_sheet || [], empty: "Click FETCH to load Schedule III Balance Sheet." },
+              { title: "Schedule III — Statement of Profit & Loss", rows: schedule3?.pnl || [], empty: "Click FETCH to load Schedule III P&L." },
+            ].map((panel, pIdx) => (
+              <div key={pIdx} className="border border-border bg-surface p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
+                  <h4 className="font-mono text-xs font-semibold uppercase">{panel.title}</h4>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const m = { ...s3Expanded };
+                        const grpNames = [];
+                        for (const r of panel.rows) {
+                          if (r.children?.length) {
+                            m[r.particulars] = true;
+                            Object.assign(m, collectGroups(r.children));
+                            grpNames.push(...Object.keys(collectGroups(r.children)));
+                          }
+                        }
+                        setS3Expanded(m);
+                        fetchLedgersForGroups(grpNames);
+                      }}
+                      className="border border-border bg-background px-2 py-0.5 font-mono text-[10px] hover:border-foreground"
+                    >
+                      EXPAND ALL
+                    </button>
+                    <button type="button" onClick={() => setS3Expanded({})} className="border border-border bg-background px-2 py-0.5 font-mono text-[10px] hover:border-foreground">COLLAPSE</button>
                   </div>
-                ))}
-                {!schedule3?.balance_sheet?.length && <div className="py-6 text-center font-mono text-xs text-muted">Click FETCH to load Schedule III Balance Sheet.</div>}
+                </div>
+                <div className="mt-2 divide-y divide-border/60 text-xs">
+                  {panel.rows.map((row, i) => {
+                    const hasKids = Array.isArray(row.children) && row.children.length > 0;
+                    const isOpen = Boolean(s3Expanded[row.particulars]);
+                    return (
+                      <div key={i}>
+                        <div
+                          onClick={() => {
+                            if (!hasKids) return;
+                            const next = !isOpen;
+                            setS3Expanded((p) => ({ ...p, [row.particulars]: next }));
+                            if (next) fetchLedgersForGroups(Object.keys(collectGroups(row.children)));
+                          }}
+                          className={`flex justify-between py-1.5 px-2 ${hasKids ? "cursor-pointer hover:bg-orange-100/70" : ""} ${
+                            row.is_header ? "bg-orange-50/90 border-l-2 border-l-[#F97316] font-semibold text-foreground" : "bg-orange-50/40 border-l-2 border-l-orange-200 text-foreground/90"
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            {hasKids ? (isOpen ? <ChevronDown className="h-3.5 w-3.5 text-accent" /> : <ChevronRight className="h-3.5 w-3.5 text-muted" />) : <span className="inline-block w-3.5" />}
+                            <span>{row.particulars}</span>
+                          </span>
+                          <span className="font-mono">{row.amount !== null && row.amount !== undefined && row.amount !== 0 ? formatINR(row.amount) : ""}</span>
+                        </div>
+                        {hasKids && isOpen && (
+                          <div className="divide-y divide-border/40 pl-3">
+                            {renderAmtTree(row.children, s3Expanded, (nm) => {
+                              const nxt = !s3Expanded[nm];
+                              setS3Expanded((p) => ({ ...p, [nm]: nxt }));
+                              if (nxt) fetchLedgersForGroups([nm]);
+                            }, 1)}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {!panel.rows.length && <div className="py-6 text-center font-mono text-xs text-muted">{panel.empty}</div>}
+                </div>
               </div>
-            </div>
-
-            <div className="border border-border bg-surface p-5">
-              <h4 className="border-b border-border pb-2 font-mono text-xs font-semibold uppercase">
-                Schedule III — Statement of Profit &amp; Loss
-              </h4>
-              <div className="mt-2 divide-y divide-border/60 text-xs">
-                {(schedule3?.pnl || []).map((row, i) => (
-                  <div key={i} className={`flex justify-between py-1.5 px-2 ${row.is_header ? "bg-orange-50/90 font-semibold text-foreground" : "text-foreground/85"}`}>
-                    <span>{row.particulars}</span>
-                    <span className="font-mono">{row.amount !== null && row.amount !== undefined && row.amount !== 0 ? formatINR(row.amount) : ""}</span>
-                  </div>
-                ))}
-                {!schedule3?.pnl?.length && <div className="py-6 text-center font-mono text-xs text-muted">Click FETCH to load Schedule III P&amp;L.</div>}
-              </div>
-            </div>
+            ))}
           </div>
         </div>
       )}
@@ -432,6 +479,7 @@ export default function CASuiteTab() {
                 <button type="button" onClick={() => { const m = { ...collectGroups(pnl?.expenses_tree), ...collectGroups(pnl?.incomes_tree) }; setPnlExpanded(m); fetchLedgersForGroups(Object.keys(m)); }} className="border border-border bg-background px-2 py-0.5 font-mono text-[10px] hover:border-foreground">EXPAND ALL</button>
                 <button type="button" onClick={() => setPnlExpanded({})} className="border border-border bg-background px-2 py-0.5 font-mono text-[10px] hover:border-foreground">COLLAPSE</button>
                 <button type="button" onClick={() => downloadExpandedExcel("pnl")} className="inline-flex items-center gap-1 border border-border bg-background px-2.5 py-0.5 font-mono text-[10px] hover:border-foreground"><FileSpreadsheet className="h-3 w-3" /> EXCEL</button>
+                <button type="button" onClick={() => downloadCaFile("/api/ca/pnl/pdf", `Profit_and_Loss_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.pdf`, "Profit & Loss PDF")} className="inline-flex items-center gap-1 border border-border bg-background px-2.5 py-0.5 font-mono text-[10px] hover:border-foreground">PDF</button>
               </div>
             </div>
             <div className="mt-3 grid grid-cols-1 border border-border md:grid-cols-2">
@@ -478,6 +526,7 @@ export default function CASuiteTab() {
                 <button type="button" onClick={() => { const m = collectGroups(tb?.tree); setTbExpanded(m); fetchLedgersForGroups(Object.keys(m)); }} className="border border-border bg-background px-2 py-0.5 font-mono text-[10px] hover:border-foreground">EXPAND ALL</button>
                 <button type="button" onClick={() => setTbExpanded({})} className="border border-border bg-background px-2 py-0.5 font-mono text-[10px] hover:border-foreground">COLLAPSE</button>
                 <button type="button" onClick={() => downloadExpandedExcel("tb")} className="inline-flex items-center gap-1 border border-border bg-background px-2.5 py-0.5 font-mono text-[10px] hover:border-foreground"><FileSpreadsheet className="h-3 w-3" /> EXCEL</button>
+                <button type="button" onClick={() => downloadCaFile("/api/ca/trial-balance/pdf", `Trial_Balance_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.pdf`, "Trial Balance PDF")} className="inline-flex items-center gap-1 border border-border bg-background px-2.5 py-0.5 font-mono text-[10px] hover:border-foreground">PDF</button>
               </div>
             </div>
             <div className="mt-3 overflow-x-auto">

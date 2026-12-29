@@ -115,16 +115,21 @@ def get_trial_balance(from_date: Optional[str] = None, to_date: Optional[str] = 
 def _flatten_ca_tree(nodes: list, expanded_set: set, expand_all: bool, from_date: str = "", to_date: str = "", depth: int = 0) -> list:
     out = []
     for n in nodes or []:
+        amt = float(n.get("amount") or 0)
+        dr = float(n.get("debit") or 0)
+        cr = float(n.get("credit") or 0)
+        children = list(n.get("children") or [])
+        if abs(amt) < 0.01 and abs(dr) < 0.01 and abs(cr) < 0.01 and not children:
+            continue
         out.append({
             "name": ("   " * depth) + n["name"],
-            "amount": n.get("amount", 0),
-            "debit": n.get("debit", 0),
-            "credit": n.get("credit", 0),
+            "amount": amt,
+            "debit": dr,
+            "credit": cr,
             "is_sub": depth > 0,
             "depth": depth,
             "is_ledger": bool(n.get("is_ledger")),
         })
-        children = list(n.get("children") or [])
         if expand_all or n["name"] in expanded_set:
             if not n.get("is_ledger") and n["name"] != "Profit & Loss A/c":
                 try:
@@ -247,7 +252,11 @@ def export_trial_balance_excel(
         return v if abs(v) >= 0.005 else ""
 
     for r in rows:
-        ws.append([r["name"], _nz(r.get("debit")), _nz(r.get("credit"))])
+        dr = float(r.get("debit") or 0)
+        cr = float(r.get("credit") or 0)
+        if abs(dr) < 0.01 and abs(cr) < 0.01:
+            continue
+        ws.append([r["name"], _nz(dr), _nz(cr)])
         if not r.get("is_ledger"):
             f = parent_fill if r.get("depth", 0) == 0 else subgroup_fill
             for c in ws[ws.max_row]:
@@ -1192,17 +1201,47 @@ def _sum_group_map(nodes: list) -> dict[str, float]:
     return totals
 
 
+def _index_group_nodes(nodes: list) -> dict[str, dict]:
+    idx = {}
+    def _walk(items):
+        for n in items or []:
+            nm = (n.get("name") or "").strip().lower()
+            if nm:
+                idx[nm] = n
+            _walk(n.get("children"))
+    _walk(nodes)
+    return idx
+
+
 def _build_schedule3_data(from_date: str, to_date: str) -> dict:
     bs = fetch_tally_balance_sheet(from_date=from_date, to_date=to_date)
     pnl = fetch_tally_pnl(from_date=from_date, to_date=to_date)
 
-    liab_map = _sum_group_map(bs.get("liabilities_tree") or bs.get("liabilities") or [])
-    asset_map = _sum_group_map(bs.get("assets_tree") or bs.get("assets") or [])
-    exp_map = _sum_group_map(pnl.get("expenses_tree") or pnl.get("expenses") or [])
-    inc_map = _sum_group_map(pnl.get("incomes_tree") or pnl.get("incomes") or [])
+    liab_tree = bs.get("liabilities_tree") or bs.get("liabilities") or []
+    asset_tree = bs.get("assets_tree") or bs.get("assets") or []
+    exp_tree = pnl.get("expenses_tree") or pnl.get("expenses") or []
+    inc_tree = pnl.get("incomes_tree") or pnl.get("incomes") or []
+
+    liab_map = _sum_group_map(liab_tree)
+    asset_map = _sum_group_map(asset_tree)
+    exp_map = _sum_group_map(exp_tree)
+    inc_map = _sum_group_map(inc_tree)
+
+    liab_nodes = _index_group_nodes(liab_tree)
+    asset_nodes = _index_group_nodes(asset_tree)
+    exp_nodes = _index_group_nodes(exp_tree)
+    inc_nodes = _index_group_nodes(inc_tree)
 
     def _pick(m: dict, keys: list[str]) -> float:
         return round(sum(m.get(k, 0.0) for k in keys), 2)
+
+    def _kids(node_map: dict, keys: list[str]) -> list[dict]:
+        out = []
+        for k in keys:
+            n = node_map.get(k)
+            if n and float(n.get("amount") or 0) >= 0.01:
+                out.append(n)
+        return out
 
     share_capital = _pick(liab_map, ["capital account", "share capital"])
     reserves = _pick(liab_map, ["reserves & surplus", "profit & loss a/c"])
@@ -1225,42 +1264,51 @@ def _build_schedule3_data(from_date: str, to_date: str) -> dict:
     total_inc = round(pnl.get("incomes_total", 0.0), 2)
     total_exp = round(pnl.get("expenses_total", 0.0), 2)
 
+    def _row(particulars, amount, is_header, note="", children=None):
+        return {
+            "particulars": particulars,
+            "amount": amount,
+            "is_header": is_header,
+            "note": note,
+            "children": children or [],
+        }
+
     return {
         "company": bs.get("company") or pnl.get("company") or "",
         "from_date": bs.get("from_date") or from_date,
         "to_date": bs.get("to_date") or to_date,
         "balance_sheet": [
-            ("I. EQUITY AND LIABILITIES", None, True),
-            ("1. Shareholders' Funds", None, True),
-            ("  (a) Share Capital / Proprietor Capital", share_capital, False),
-            ("  (b) Reserves & Surplus (incl. P&L)", reserves, False),
-            ("2. Non-Current Liabilities", None, True),
-            ("  (a) Long-Term Borrowings", long_term_borrowings, False),
-            ("3. Current Liabilities", None, True),
-            ("  (a) Trade Payables (Sundry Creditors)", trade_payables, False),
-            ("  (b) Other Current Liabilities & Provisions", other_curr_liab, False),
-            ("TOTAL EQUITY AND LIABILITIES", round(bs.get("liabilities_total", 0.0), 2), True),
-            ("II. ASSETS", None, True),
-            ("1. Non-Current Assets", None, True),
-            ("  (a) Property, Plant & Equipment (Fixed Assets)", ppe_fixed_assets, False),
-            ("  (b) Non-Current Investments", investments, False),
-            ("2. Current Assets", None, True),
-            ("  (a) Inventories (Stock-in-Hand)", inventories, False),
-            ("  (b) Trade Receivables (Sundry Debtors)", trade_receivables, False),
-            ("  (c) Cash and Cash Equivalents", cash_and_bank, False),
-            ("  (d) Short-Term Loans, Advances & Other Assets", other_curr_assets, False),
-            ("TOTAL ASSETS", round(bs.get("assets_total", 0.0), 2), True),
+            _row("I. EQUITY AND LIABILITIES", None, True),
+            _row("1. Shareholders' Funds", None, True),
+            _row("  (a) Share Capital / Proprietor Capital", share_capital, False, "1", _kids(liab_nodes, ["capital account", "share capital"])),
+            _row("  (b) Reserves & Surplus (incl. P&L)", reserves, False, "2", _kids(liab_nodes, ["reserves & surplus", "profit & loss a/c"])),
+            _row("2. Non-Current Liabilities", None, True),
+            _row("  (a) Long-Term Borrowings", long_term_borrowings, False, "3", _kids(liab_nodes, ["loans (liability)", "secured loans", "unsecured loans"])),
+            _row("3. Current Liabilities", None, True),
+            _row("  (a) Trade Payables (Sundry Creditors)", trade_payables, False, "4", _kids(liab_nodes, ["sundry creditors"])),
+            _row("  (b) Other Current Liabilities & Provisions", other_curr_liab, False, "5", _kids(liab_nodes, ["current liabilities", "duties & taxes", "suspense a/c"])),
+            _row("TOTAL EQUITY AND LIABILITIES", round(bs.get("liabilities_total", 0.0), 2), True),
+            _row("II. ASSETS", None, True),
+            _row("1. Non-Current Assets", None, True),
+            _row("  (a) Property, Plant & Equipment (Fixed Assets)", ppe_fixed_assets, False, "6", _kids(asset_nodes, ["fixed assets"])),
+            _row("  (b) Non-Current Investments", investments, False, "7", _kids(asset_nodes, ["investments"])),
+            _row("2. Current Assets", None, True),
+            _row("  (a) Inventories (Stock-in-Hand)", inventories, False, "8", _kids(asset_nodes, ["stock-in-hand", "closing stock"])),
+            _row("  (b) Trade Receivables (Sundry Debtors)", trade_receivables, False, "9", _kids(asset_nodes, ["sundry debtors"])),
+            _row("  (c) Cash and Cash Equivalents", cash_and_bank, False, "10", _kids(asset_nodes, ["cash-in-hand", "bank accounts", "bank od a/c"])),
+            _row("  (d) Short-Term Loans, Advances & Other Assets", other_curr_assets, False, "11", _kids(asset_nodes, ["deposits (asset)", "tds assets", "current assets"])),
+            _row("TOTAL ASSETS", round(bs.get("assets_total", 0.0), 2), True),
         ],
         "pnl": [
-            ("I. Revenue from Operations (Sales & Direct Incomes)", rev_ops, False),
-            ("II. Other Income (Indirect Incomes)", other_inc, False),
-            ("III. Total Income (I + II)", total_inc, True),
-            ("IV. Expenses", None, True),
-            ("  (a) Cost of Materials / Purchases", purchases, False),
-            ("  (b) Direct Expenses", direct_exp, False),
-            ("  (c) Employee, Admin & Other Indirect Expenses", indirect_exp, False),
-            ("Total Expenses (IV)", total_exp, True),
-            ("V. Profit / (Loss) Before Tax (III - IV)", round(total_inc - total_exp, 2), True),
+            _row("I. Revenue from Operations (Sales & Direct Incomes)", rev_ops, False, "12", _kids(inc_nodes, ["sales accounts", "direct incomes"])),
+            _row("II. Other Income (Indirect Incomes)", other_inc, False, "13", _kids(inc_nodes, ["indirect incomes"])),
+            _row("III. Total Income (I + II)", total_inc, True),
+            _row("IV. Expenses", None, True),
+            _row("  (a) Cost of Materials / Purchases", purchases, False, "14", _kids(exp_nodes, ["purchase accounts"])),
+            _row("  (b) Direct Expenses", direct_exp, False, "15", _kids(exp_nodes, ["direct expenses"])),
+            _row("  (c) Employee, Admin & Other Indirect Expenses", indirect_exp, False, "16", _kids(exp_nodes, ["indirect expenses"])),
+            _row("Total Expenses (IV)", total_exp, True),
+            _row("V. Profit / (Loss) Before Tax (III - IV)", round(total_inc - total_exp, 2), True),
         ],
     }
 
@@ -1270,18 +1318,15 @@ def get_schedule3(from_date: Optional[str] = None, to_date: Optional[str] = None
     fys = get_available_fys()
     f_date = (from_date or fys[0]["from_date"]).strip()
     t_date = (to_date or fys[0]["to_date"]).strip()
-    data = _build_schedule3_data(f_date, t_date)
-    return {
-        "company": data["company"],
-        "from_date": data["from_date"],
-        "to_date": data["to_date"],
-        "balance_sheet": [{"particulars": p, "amount": a, "is_header": h} for p, a, h in data["balance_sheet"]],
-        "pnl": [{"particulars": p, "amount": a, "is_header": h} for p, a, h in data["pnl"]],
-    }
+    return _build_schedule3_data(f_date, t_date)
 
 
 @router.get("/schedule3/excel")
-def export_schedule3_excel(from_date: Optional[str] = None, to_date: Optional[str] = None):
+def export_schedule3_excel(
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    expanded: Optional[str] = None,
+):
     import openpyxl
     from openpyxl.styles import Font, PatternFill
 
@@ -1293,33 +1338,45 @@ def export_schedule3_excel(from_date: Optional[str] = None, to_date: Optional[st
     wb = openpyxl.Workbook()
     bold = Font(bold=True)
     hdr_fill = PatternFill(start_color="F3F4F6", end_color="F3F4F6", fill_type="solid")
+    parent_fill = PatternFill(start_color="FFE8D6", end_color="FFE8D6", fill_type="solid")
+    subgroup_fill = PatternFill(start_color="FFF7ED", end_color="FFF7ED", fill_type="solid")
+
+    expand_all = (expanded or "").strip() == "__ALL__"
+    exp_set = {x.strip() for x in (expanded or "").split(",") if x.strip()}
+
+    def _write_s3_sheet(ws, title_line, rows):
+        ws.append([title_line])
+        ws[1][0].font = bold
+        ws.append(["Particulars", "Note No.", "Amount (INR)"])
+        for c in ws[2]:
+            c.font = bold
+            c.fill = hdr_fill
+        for r in rows:
+            a = r["amount"]
+            val = "" if a is None or abs(float(a)) < 0.005 else float(a)
+            ws.append([r["particulars"], r.get("note") or "", val])
+            f = parent_fill if r["is_header"] else subgroup_fill
+            for c in ws[ws.max_row]:
+                c.font = bold
+                c.fill = f
+            if (expand_all or r["particulars"] in exp_set) and r.get("children"):
+                flat = _flatten_ca_tree(r["children"], exp_set, expand_all, data["from_date"], data["to_date"], depth=1)
+                for ch in flat:
+                    ch_amt = float(ch.get("amount") or 0)
+                    if abs(ch_amt) < 0.01:
+                        continue
+                    ws.append(["   " + ch["name"], "", ch_amt])
+                    if not ch.get("is_ledger"):
+                        for c in ws[ws.max_row]:
+                            c.font = bold
+                            c.fill = subgroup_fill
 
     ws_bs = wb.active
     ws_bs.title = "Schedule III Balance Sheet"
-    ws_bs.append([f"{data['company']} — Schedule III Balance Sheet (As at {_dmy(data['to_date'])})"])
-    ws_bs[1][0].font = bold
-    ws_bs.append(["Particulars", "Amount (INR)"])
-    for c in ws_bs[2]:
-        c.font = bold
-        c.fill = hdr_fill
-    for p, a, is_hdr in data["balance_sheet"]:
-        ws_bs.append([p, "" if a is None else a])
-        if is_hdr:
-            for c in ws_bs[ws_bs.max_row]:
-                c.font = bold
+    _write_s3_sheet(ws_bs, f"{data['company']} — Balance Sheet as at {_dmy(data['to_date'])} (Companies Act, 2013 - Schedule III)", data["balance_sheet"])
 
     ws_pl = wb.create_sheet("Schedule III P&L")
-    ws_pl.append([f"{data['company']} — Schedule III Statement of P&L ({_dmy(data['from_date'])} to {_dmy(data['to_date'])})"])
-    ws_pl[1][0].font = bold
-    ws_pl.append(["Particulars", "Amount (INR)"])
-    for c in ws_pl[2]:
-        c.font = bold
-        c.fill = hdr_fill
-    for p, a, is_hdr in data["pnl"]:
-        ws_pl.append([p, "" if a is None else a])
-        if is_hdr:
-            for c in ws_pl[ws_pl.max_row]:
-                c.font = bold
+    _write_s3_sheet(ws_pl, f"{data['company']} — Statement of Profit & Loss for {_dmy(data['from_date'])} to {_dmy(data['to_date'])} (Schedule III)", data["pnl"])
 
     _autofit_wb(wb)
     out = io.BytesIO()
@@ -1330,6 +1387,166 @@ def export_schedule3_excel(from_date: Optional[str] = None, to_date: Optional[st
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+def _fmt_inr_pdf(val) -> str:
+    if val is None:
+        return ""
+    v = float(val or 0)
+    if abs(v) < 0.005:
+        return ""
+    return f"{v:,.2f}"
+
+
+@router.get("/schedule3/pdf")
+def export_schedule3_pdf(from_date: Optional[str] = None, to_date: Optional[str] = None):
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    fys = get_available_fys()
+    f_date = (from_date or fys[0]["from_date"]).strip()
+    t_date = (to_date or fys[0]["to_date"]).strip()
+    data = _build_schedule3_data(f_date, t_date)
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=14 * mm, bottomMargin=14 * mm)
+    styles = getSampleStyleSheet()
+    story = []
+
+    def _add_s3_section(heading, subheading, rows):
+        story.append(Paragraph(f"<b>{data['company']}</b>", styles["Title"]))
+        story.append(Paragraph(f"<b>{heading}</b><br/>{subheading}<br/><i>(Pursuant to Schedule III of the Companies Act, 2013)</i>", styles["Normal"]))
+        story.append(Spacer(1, 5 * mm))
+        tbl_data = [["Particulars", "Note No.", f"Figures as at {_dmy(data['to_date'])} (INR)"]]
+        style_cmds = [
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#111827")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+            ("ALIGN", (1, 0), (1, -1), "CENTER"),
+            ("ALIGN", (2, 0), (2, -1), "RIGHT"),
+            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ]
+        for idx, r in enumerate(rows, start=1):
+            tbl_data.append([r["particulars"], r.get("note") or "", _fmt_inr_pdf(r["amount"])])
+            if r["is_header"]:
+                style_cmds.append(("BACKGROUND", (0, idx), (-1, idx), colors.HexColor("#FFE8D6")))
+                style_cmds.append(("FONTNAME", (0, idx), (-1, idx), "Helvetica-Bold"))
+        t = Table(tbl_data, colWidths=[112 * mm, 20 * mm, 48 * mm], repeatRows=1)
+        t.setStyle(TableStyle(style_cmds))
+        story.append(t)
+        story.append(Spacer(1, 8 * mm))
+        story.append(Paragraph(
+            "As per our report of even date attached.<br/><br/>"
+            "<b>For Chartered Accountants / Statutory Auditor</b> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; "
+            "<b>For and on behalf of the Board / Proprietor</b><br/>"
+            "M. No.: ____________ &nbsp;|&nbsp; UDIN: ____________ &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; "
+            "Authorised Signatory &nbsp;|&nbsp; Date: " + _dmy(data["to_date"]),
+            styles["Normal"],
+        ))
+
+    _add_s3_section("PART I — BALANCE SHEET", f"Balance Sheet as at {_dmy(data['to_date'])}", data["balance_sheet"])
+    story.append(PageBreak())
+    _add_s3_section("PART II — STATEMENT OF PROFIT AND LOSS", f"For the period {_dmy(data['from_date'])} to {_dmy(data['to_date'])}", data["pnl"])
+
+    doc.build(story)
+    filename = f"Schedule_III_Official_{_dmy(data['from_date'])}_to_{_dmy(data['to_date'])}.pdf"
+    return Response(content=buf.getvalue(), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@router.get("/pnl/pdf")
+def export_pnl_pdf(from_date: Optional[str] = None, to_date: Optional[str] = None):
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    data = fetch_tally_pnl(from_date=from_date or "", to_date=to_date or "")
+    exps = [r for r in _flatten_ca_tree(data.get("expenses_tree") or [], set(), False, data.get("from_date") or "", data.get("to_date") or "") if abs(float(r.get("amount") or 0)) >= 0.01]
+    incs = [r for r in _flatten_ca_tree(data.get("incomes_tree") or [], set(), False, data.get("from_date") or "", data.get("to_date") or "") if abs(float(r.get("amount") or 0)) >= 0.01]
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=14 * mm, rightMargin=14 * mm, topMargin=14 * mm, bottomMargin=14 * mm)
+    styles = getSampleStyleSheet()
+    story = [
+        Paragraph(f"<b>{data.get('company') or 'Company'}</b>", styles["Title"]),
+        Paragraph(f"<b>Trading &amp; Profit and Loss Account</b> — {_dmy(data.get('from_date'))} to {_dmy(data.get('to_date'))}", styles["Normal"]),
+        Spacer(1, 5 * mm),
+    ]
+    tbl = [["Particulars (Dr. / Expenses)", "Amount (INR)", "Particulars (Cr. / Incomes)", "Amount (INR)"]]
+    for i in range(max(len(exps), len(incs), 1)):
+        e = exps[i] if i < len(exps) else None
+        inc = incs[i] if i < len(incs) else None
+        tbl.append([e["name"] if e else "", _fmt_inr_pdf(e["amount"]) if e else "", inc["name"] if inc else "", _fmt_inr_pdf(inc["amount"]) if inc else ""])
+    tbl.append(["TOTAL", _fmt_inr_pdf(data.get("expenses_total", 0)), "TOTAL", _fmt_inr_pdf(data.get("incomes_total", 0))])
+
+    t = Table(tbl, colWidths=[58 * mm, 32 * mm, 58 * mm, 32 * mm], repeatRows=1)
+    t.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#111827")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#FFE8D6")),
+        ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+        ("ALIGN", (1, 0), (1, -1), "RIGHT"),
+        ("ALIGN", (3, 0), (3, -1), "RIGHT"),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
+    ]))
+    story.append(t)
+    doc.build(story)
+    filename = f"Profit_and_Loss_{_dmy(data.get('from_date'))}_to_{_dmy(data.get('to_date'))}.pdf"
+    return Response(content=buf.getvalue(), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@router.get("/trial-balance/pdf")
+def export_trial_balance_pdf(from_date: Optional[str] = None, to_date: Optional[str] = None):
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    data = fetch_tally_trial_balance(from_date=from_date or "", to_date=to_date or "")
+    rows = [r for r in _flatten_ca_tree(data.get("tree") or [], set(), False, data.get("from_date") or "", data.get("to_date") or "") if abs(float(r.get("debit") or 0)) >= 0.01 or abs(float(r.get("credit") or 0)) >= 0.01]
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=14 * mm, bottomMargin=14 * mm)
+    styles = getSampleStyleSheet()
+    story = [
+        Paragraph(f"<b>{data.get('company') or 'Company'}</b>", styles["Title"]),
+        Paragraph(f"<b>Trial Balance</b> — {_dmy(data.get('from_date'))} to {_dmy(data.get('to_date'))}", styles["Normal"]),
+        Spacer(1, 5 * mm),
+    ]
+    tbl = [["Particulars", "Closing Debit (INR)", "Closing Credit (INR)"]]
+    style_cmds = [
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#111827")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+        ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
+    ]
+    for idx, r in enumerate(rows, start=1):
+        tbl.append([r["name"], _fmt_inr_pdf(r.get("debit")), _fmt_inr_pdf(r.get("credit"))])
+        if r.get("depth", 0) == 0:
+            style_cmds.append(("BACKGROUND", (0, idx), (-1, idx), colors.HexColor("#FFE8D6")))
+            style_cmds.append(("FONTNAME", (0, idx), (-1, idx), "Helvetica-Bold"))
+    tbl.append(["GRAND TOTAL", _fmt_inr_pdf(data.get("total_debit", 0)), _fmt_inr_pdf(data.get("total_credit", 0))])
+    style_cmds.append(("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#F3F4F6")))
+    style_cmds.append(("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"))
+
+    t = Table(tbl, colWidths=[106 * mm, 37 * mm, 37 * mm], repeatRows=1)
+    t.setStyle(TableStyle(style_cmds))
+    story.append(t)
+    doc.build(story)
+    filename = f"Trial_Balance_{_dmy(data.get('from_date'))}_to_{_dmy(data.get('to_date'))}.pdf"
+    return Response(content=buf.getvalue(), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
 def _compute_ratios_data(from_date: str, to_date: str) -> dict:

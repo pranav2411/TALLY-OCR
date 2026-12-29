@@ -1135,14 +1135,17 @@ def get_balance_sheet(from_date: Optional[str] = None, to_date: Optional[str] = 
 def _flatten_bs_tree(nodes: list, expanded_set: set, expand_all: bool, from_date: str = "", to_date: str = "", depth: int = 0) -> list:
     rows = []
     for n in nodes or []:
+        amt = float(n.get("amount") or 0)
+        children = list(n.get("children") or [])
+        if abs(amt) < 0.01 and not children:
+            continue
         rows.append({
             "name": ("   " * depth) + n["name"],
-            "amount": n["amount"],
+            "amount": amt,
             "is_sub": depth > 0,
             "depth": depth,
             "is_ledger": bool(n.get("is_ledger")),
         })
-        children = list(n.get("children") or [])
         if expand_all or n["name"] in expanded_set:
             if not n.get("is_ledger") and n["name"] != "Profit & Loss A/c":
                 try:
@@ -1152,6 +1155,63 @@ def _flatten_bs_tree(nodes: list, expanded_set: set, expand_all: bool, from_date
             if children:
                 rows.extend(_flatten_bs_tree(children, expanded_set, expand_all, from_date, to_date, depth + 1))
     return rows
+
+
+@router.get("/balance-sheet/pdf")
+def export_balance_sheet_pdf(from_date: Optional[str] = None, to_date: Optional[str] = None):
+    data = fetch_tally_balance_sheet(from_date=from_date or "", to_date=to_date or "")
+    liabs = [r for r in _flatten_bs_tree(data.get("liabilities_tree") or [], set(), False, data.get("from_date") or "", data.get("to_date") or "") if abs(float(r.get("amount") or 0)) >= 0.01]
+    assets = [r for r in _flatten_bs_tree(data.get("assets_tree") or [], set(), False, data.get("from_date") or "", data.get("to_date") or "") if abs(float(r.get("amount") or 0)) >= 0.01]
+
+    def _fmt(v):
+        val = float(v or 0)
+        return f"{val:,.2f}" if abs(val) >= 0.005 else ""
+
+    buf = BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=14 * mm, rightMargin=14 * mm, topMargin=14 * mm, bottomMargin=14 * mm)
+    styles = getSampleStyleSheet()
+    story = [
+        Paragraph(f"<b>{data.get('company') or 'Company'}</b>", styles["Title"]),
+        Paragraph(f"<b>Balance Sheet</b> — As at {_dmy(data.get('to_date'))} (Period: {_dmy(data.get('from_date'))} to {_dmy(data.get('to_date'))})", styles["Normal"]),
+        Spacer(1, 5 * mm),
+    ]
+    tbl = [["Liabilities", "Amount (INR)", "Assets", "Amount (INR)"]]
+    style_cmds = [
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#111827")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+        ("ALIGN", (1, 0), (1, -1), "RIGHT"),
+        ("ALIGN", (3, 0), (3, -1), "RIGHT"),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
+    ]
+    for i in range(max(len(liabs), len(assets), 1)):
+        lr = liabs[i] if i < len(liabs) else None
+        ar = assets[i] if i < len(assets) else None
+        tbl.append([lr["name"] if lr else "", _fmt(lr["amount"]) if lr else "", ar["name"] if ar else "", _fmt(ar["amount"]) if ar else ""])
+        row_idx = i + 1
+        if lr and lr.get("depth", 0) == 0:
+            style_cmds.append(("BACKGROUND", (0, row_idx), (1, row_idx), colors.HexColor("#FFE8D6")))
+            style_cmds.append(("FONTNAME", (0, row_idx), (1, row_idx), "Helvetica-Bold"))
+        if ar and ar.get("depth", 0) == 0:
+            style_cmds.append(("BACKGROUND", (2, row_idx), (3, row_idx), colors.HexColor("#FFE8D6")))
+            style_cmds.append(("FONTNAME", (2, row_idx), (3, row_idx), "Helvetica-Bold"))
+
+    tbl.append(["TOTAL LIABILITIES", _fmt(data.get("liabilities_total", 0)), "TOTAL ASSETS", _fmt(data.get("assets_total", 0))])
+    style_cmds.append(("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#F3F4F6")))
+    style_cmds.append(("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"))
+
+    t = Table(tbl, colWidths=[58 * mm, 32 * mm, 58 * mm, 32 * mm], repeatRows=1)
+    t.setStyle(TableStyle(style_cmds))
+    story.append(t)
+    story.append(Spacer(1, 8 * mm))
+    story.append(Paragraph(
+        f"For <b>{data.get('company') or 'Company'}</b> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Authorised Signatory / Chartered Accountant<br/>Date: {_dmy(data.get('to_date'))}",
+        styles["Normal"],
+    ))
+    doc.build(story)
+    filename = f"Balance_Sheet_{_dmy(data.get('from_date'))}_to_{_dmy(data.get('to_date'))}.pdf"
+    return Response(content=buf.getvalue(), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
 @router.get("/balance-sheet/excel")
