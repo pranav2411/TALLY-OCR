@@ -7,10 +7,12 @@ import SearchableInput from "@/components/SearchableInput";
 import { useUiDialog } from "@/components/UiDialogProvider";
 import { TableSkeleton } from "@/components/Skeleton";
 import TallyDocumentModal from "@/components/TallyDocumentModal";
+import { ExpandableSearch } from "@/components/MotionUI";
 
 export default function SalesOrdersTab({ stockItems = [], boms = [], onChanged }) {
   const { showAlert, showConfirm } = useUiDialog();
   const [orders, setOrders] = useState([]);
+  const [searchQuery, setSearchQuery] = useState("");
   const [customers, setCustomers] = useState([]);
   const [companyStateCode, setCompanyStateCode] = useState("08");
   const [loading, setLoading] = useState(false);
@@ -358,7 +360,8 @@ export default function SalesOrdersTab({ stockItems = [], boms = [], onChanged }
       <div className="border border-border bg-surface p-5 no-print">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
           <h3 className="text-base font-semibold text-foreground">Sales Orders ({orders.length})</h3>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <ExpandableSearch value={searchQuery} onChange={setSearchQuery} placeholder="Search SO #, customer, item..." />
             {orders.some((o) => !o.tally_synced) && (
               <button
                 type="button"
@@ -422,7 +425,17 @@ export default function SalesOrdersTab({ stockItems = [], boms = [], onChanged }
               {loading && !orders.length ? (
                 <tr><td colSpan={8}><TableSkeleton rows={5} cols={8} /></td></tr>
               ) : null}
-              {orders.map((so) => (
+              {orders
+                .filter((so) => {
+                  const q = searchQuery.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    (so.so_number || "").toLowerCase().includes(q) ||
+                    (so.customer_name || "").toLowerCase().includes(q) ||
+                    (so.items || []).some((i) => (i.product_name || "").toLowerCase().includes(q))
+                  );
+                })
+                .map((so) => (
                 <tr key={so.id} className="hover:bg-background">
                   <td className="px-3 py-2.5 font-mono text-xs font-semibold text-foreground">{so.so_number}</td>
                   <td className="px-3 py-2.5 font-mono text-xs text-muted">{formatDateDMY(so.so_date)}</td>

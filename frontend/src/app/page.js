@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   BarChart3,
   Boxes,
@@ -23,6 +23,7 @@ import {
 import { apiFetch, formatINR } from "@/lib/api";
 import { useUiDialog } from "@/components/UiDialogProvider";
 import { CardGridSkeleton } from "@/components/Skeleton";
+import { MagneticButton, ProgressButton } from "@/components/MotionUI";
 import TallySettingsModal from "@/components/TallySettingsModal";
 import PurchaseOrdersTab from "@/components/PurchaseOrdersTab";
 import PurchaseInvoicesTab from "@/components/PurchaseInvoicesTab";
@@ -91,6 +92,8 @@ export default function HomePage() {
   };
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const navRef = useRef(null);
+  const [pillStyle, setPillStyle] = useState({ top: 12, height: 36, opacity: 0 });
   const [tallyStatus, setTallyStatus] = useState({
     connected: false,
     url: "http://127.0.0.1:9000",
@@ -164,6 +167,19 @@ export default function HomePage() {
     }, 25000);
     return () => clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    const navEl = navRef.current;
+    if (!navEl) return;
+    const activeBtn = navEl.querySelector(`[data-tab-id="${activeTab}"]`);
+    if (activeBtn) {
+      setPillStyle({
+        top: activeBtn.offsetTop,
+        height: activeBtn.offsetHeight,
+        opacity: 1,
+      });
+    }
+  }, [activeTab, enabledTabs, sidebarOpen]);
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -300,9 +316,10 @@ export default function HomePage() {
 
           <div className="flex items-center gap-2">
             {isDesktopApp && (
-              <button
+              <ProgressButton
                 type="button"
-                disabled={checkingUpdate}
+                loading={checkingUpdate}
+                loadingText="CHECKING..."
                 onClick={async () => {
                   setCheckingUpdate(true);
                   try {
@@ -314,26 +331,27 @@ export default function HomePage() {
                 className="inline-flex h-8 items-center gap-1.5 border border-border bg-surface px-2.5 font-mono text-[11px] text-muted transition-colors hover:border-foreground hover:text-foreground disabled:opacity-50"
               >
                 <Download className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{checkingUpdate ? "CHECKING..." : "UPDATE APP"}</span>
-              </button>
+                <span className="hidden sm:inline">UPDATE APP</span>
+              </ProgressButton>
             )}
-            <button
+            <MagneticButton
               type="button"
               onClick={() => setSettingsOpen(true)}
               className="inline-flex h-8 items-center gap-1.5 border border-border bg-surface px-2.5 font-mono text-[11px] text-muted transition-colors hover:border-foreground hover:text-foreground"
             >
               <Settings className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">TALLY URL</span>
-            </button>
-            <button
+            </MagneticButton>
+            <ProgressButton
               type="button"
               onClick={handleQuickSyncAll}
-              disabled={syncingAll}
+              loading={syncingAll}
+              loadingText="SYNCING..."
               className="inline-flex h-8 items-center gap-1.5 bg-foreground px-3 font-mono text-xs font-medium text-surface transition-colors hover:bg-accent disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${syncingAll ? "animate-spin" : ""}`} />
-              <span>{syncingAll ? "SYNCING..." : "SYNC TALLY"}</span>
-            </button>
+              <span>SYNC TALLY</span>
+            </ProgressButton>
           </div>
         </div>
       </header>
@@ -346,7 +364,17 @@ export default function HomePage() {
           sidebarOpen ? "w-64 shadow-xl" : "w-14"
         }`}
       >
-        <nav className="flex-1 space-y-1 overflow-y-auto overflow-x-hidden py-3">
+        <nav ref={navRef} className="relative flex-1 space-y-1 overflow-y-auto overflow-x-hidden py-3">
+          {/* Gliding Active Tab Pill */}
+          <div
+            aria-hidden="true"
+            style={{
+              transform: `translateY(${pillStyle.top}px)`,
+              height: `${pillStyle.height}px`,
+              opacity: pillStyle.opacity,
+            }}
+            className="pointer-events-none absolute left-0 right-0 top-0 border-l-2 border-accent bg-background transition-all duration-250 ease-[cubic-bezier(0.22,1,0.36,1)]"
+          />
           {NAV_ITEMS.filter((item) => item.id === "dashboard" || enabledTabs[item.id] !== false).map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -354,16 +382,17 @@ export default function HomePage() {
             return (
               <button
                 key={item.id}
+                data-tab-id={item.id}
                 type="button"
                 title={`${item.label}${sc ? ` (${sc.keys})` : ""}`}
                 onClick={() => setActiveTab(item.id)}
-                className={`flex w-full items-center gap-3 border-l-2 px-4 py-2.5 text-left font-mono text-[11px] uppercase tracking-wide transition-colors ${
+                className={`relative z-10 flex w-full items-center gap-3 px-4 py-2.5 text-left font-mono text-[11px] uppercase tracking-wide transition-colors ${
                   active
-                    ? "border-accent bg-background font-semibold text-foreground"
-                    : "border-transparent text-muted hover:bg-background/60 hover:text-foreground"
+                    ? "font-semibold text-foreground"
+                    : "text-muted hover:text-foreground"
                 }`}
               >
-                <Icon className={`h-4 w-4 shrink-0 ${active ? "text-accent" : ""}`} />
+                <Icon className={`h-4 w-4 shrink-0 transition-transform duration-200 ${active ? "text-accent scale-110" : ""}`} />
                 <span
                   className={`whitespace-nowrap transition-opacity duration-150 ${
                     sidebarOpen ? "opacity-100" : "pointer-events-none opacity-0"

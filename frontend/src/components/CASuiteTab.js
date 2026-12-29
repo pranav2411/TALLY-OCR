@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, Download, FileSpreadsheet, Landmark, Refresh
 import { apiFetch, API_BASE, formatDateDMY, formatINR, triggerFileDownload } from "@/lib/api";
 import DateInput from "@/components/DateInput";
 import { StatementSkeleton, TableSkeleton } from "@/components/Skeleton";
+import { ProgressButton } from "@/components/MotionUI";
 import { useUiDialog } from "@/components/UiDialogProvider";
 
 function buildFys(startYear = 2018) {
@@ -296,14 +297,15 @@ export default function CASuiteTab() {
               <label className="block font-mono text-[10px] uppercase text-muted">To</label>
               <DateInput value={toDate} onChange={(e) => { setSelectedFy("CUSTOM"); setToDate(e.target.value); }} className="mt-1 border border-border bg-background px-2.5 py-1.5 font-mono text-xs" />
             </div>
-            <button
+            <ProgressButton
               type="button"
               onClick={() => loadSection(subTab, fromDate, toDate)}
-              disabled={loading}
+              loading={loading}
+              loadingText="FETCHING..."
               className="inline-flex items-center gap-1.5 bg-foreground px-3.5 py-2 font-mono text-xs text-surface hover:bg-accent disabled:opacity-50"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> {loading ? "FETCHING..." : "FETCH"}
-            </button>
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> FETCH
+            </ProgressButton>
             <button
               type="button"
               onClick={() => downloadCaFile("/api/ca/schedule3/excel", `Schedule_III_${formatDateDMY(fromDate)}_to_${formatDateDMY(toDate)}.xlsx`, "Schedule III Excel")}

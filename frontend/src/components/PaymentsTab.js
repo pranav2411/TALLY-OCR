@@ -5,6 +5,7 @@ import { apiFetch, downloadModuleExcel, formatDateDMY, formatINR } from "@/lib/a
 import { useUiDialog } from "@/components/UiDialogProvider";
 import { TableSkeleton } from "@/components/Skeleton";
 import DateInput from "@/components/DateInput";
+import { ExpandableSearch } from "@/components/MotionUI";
 
 export default function PaymentsTab() {
   const { showAlert, showConfirm } = useUiDialog();
@@ -23,6 +24,7 @@ export default function PaymentsTab() {
     total_payable: 0,
   });
   const [payments, setPayments] = useState([]);
+  const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [syncingHistory, setSyncingHistory] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -437,7 +439,8 @@ export default function PaymentsTab() {
           <h3 className="text-base font-semibold text-foreground">
             Payment &amp; Receipt History ({payments.length})
           </h3>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <ExpandableSearch value={searchQuery} onChange={setSearchQuery} placeholder="Search voucher #, party..." />
             <button
               type="button"
               onClick={handleSyncFromTally}
@@ -471,7 +474,17 @@ export default function PaymentsTab() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {payments.map((p) => (
+              {payments
+                .filter((p) => {
+                  const q = searchQuery.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    (p.voucher_number || "").toLowerCase().includes(q) ||
+                    (p.party_name || "").toLowerCase().includes(q) ||
+                    (p.bank_ledger || "").toLowerCase().includes(q)
+                  );
+                })
+                .map((p) => (
                 <tr key={p.id} className="hover:bg-background">
                   <td className="px-3 py-2 font-mono text-xs font-semibold">{p.voucher_number}</td>
                   <td className="px-3 py-2 font-mono text-[10px] uppercase">{p.voucher_type}</td>

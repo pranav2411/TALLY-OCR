@@ -4,12 +4,14 @@ import { CheckCircle2, Eye, FileSpreadsheet, Plus, Printer, Send, Trash2 } from 
 import { apiFetch, downloadModuleExcel, formatDateDMY, formatINR } from "@/lib/api";
 import DateInput from "@/components/DateInput";
 import SearchableInput from "@/components/SearchableInput";
+import { ExpandableSearch } from "@/components/MotionUI";
 import { useUiDialog } from "@/components/UiDialogProvider";
 import TallyDocumentModal from "@/components/TallyDocumentModal";
 
 export default function ProformaInvoicesTab({ boms = [] }) {
   const { showAlert, showConfirm } = useUiDialog();
   const [pis, setPis] = useState([]);
+  const [searchQuery, setSearchQuery] = useState("");
   const [viewPi, setViewPi] = useState(null);
   const [customers, setCustomers] = useState([]);
   const [piNumber, setPiNumber] = useState("");
@@ -258,9 +260,10 @@ export default function ProformaInvoicesTab({ boms = [] }) {
       </div>
 
       <div className="border border-border bg-surface p-5">
-        <div className="flex items-center justify-between border-b border-border pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
           <h3 className="text-base font-semibold text-foreground">Proforma Invoices ({pis.length})</h3>
-          <div className="no-print flex gap-2">
+          <div className="no-print flex flex-wrap items-center gap-2">
+            <ExpandableSearch value={searchQuery} onChange={setSearchQuery} placeholder="Search PI #, customer, item..." />
             <button type="button" onClick={() => downloadModuleExcel("proforma_invoices")} className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-1.5 font-mono text-[11px] text-foreground hover:border-foreground">
               <FileSpreadsheet className="h-3.5 w-3.5" /> EXCEL
             </button>
@@ -284,7 +287,17 @@ export default function ProformaInvoicesTab({ boms = [] }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {pis.map((pi) => (
+              {pis
+                .filter((pi) => {
+                  const q = searchQuery.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    (pi.pi_number || "").toLowerCase().includes(q) ||
+                    (pi.customer_name || "").toLowerCase().includes(q) ||
+                    (pi.items || []).some((i) => (i.product_name || "").toLowerCase().includes(q))
+                  );
+                })
+                .map((pi) => (
                 <tr key={pi.id} className="hover:bg-background">
                   <td className="px-3 py-2.5 font-mono text-xs font-semibold text-foreground">{pi.pi_number}</td>
                   <td className="px-3 py-2.5 font-mono text-xs text-muted">{formatDateDMY(pi.pi_date)}</td>

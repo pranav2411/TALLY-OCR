@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, FileSpreadsheet, Printer, RefreshCw, Scale }
 import { apiFetch, formatDateDMY, formatINR, triggerFileDownload } from "@/lib/api";
 import DateInput from "@/components/DateInput";
 import { StatementSkeleton } from "@/components/Skeleton";
+import { MagneticButton, ProgressButton, SkeletonHandoff } from "@/components/MotionUI";
 import { useUiDialog } from "@/components/UiDialogProvider";
 
 function buildDynamicFys(startYear = 2018) {
@@ -217,29 +218,30 @@ export default function BalanceSheetTab() {
                 className="mt-1 border border-border bg-background px-2.5 py-1.5 font-mono text-xs"
               />
             </div>
-            <button
+            <ProgressButton
               type="button"
               onClick={() => fetchSheet(fromDate, toDate)}
-              disabled={loading}
+              loading={loading}
+              loadingText="FETCHING..."
               className="inline-flex items-center gap-1.5 bg-foreground px-3.5 py-2 font-mono text-xs font-medium text-surface hover:bg-accent disabled:opacity-50"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> {loading ? "FETCHING..." : "FETCH"}
-            </button>
-            <button
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> FETCH
+            </ProgressButton>
+            <MagneticButton
               type="button"
               onClick={handleDownloadExcel}
               title="Downloads currently expanded/collapsed view directly to Downloads"
               className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-2 font-mono text-xs text-foreground hover:border-foreground"
             >
               <FileSpreadsheet className="h-3.5 w-3.5" /> EXCEL
-            </button>
-            <button
+            </MagneticButton>
+            <MagneticButton
               type="button"
               onClick={() => window.print()}
               className="inline-flex items-center gap-1.5 border border-border bg-background px-3 py-2 font-mono text-xs text-foreground hover:border-foreground"
             >
               <Printer className="h-3.5 w-3.5" /> PRINT / PDF
-            </button>
+            </MagneticButton>
           </div>
         </div>
 
@@ -298,15 +300,18 @@ export default function BalanceSheetTab() {
               <span>Amount (₹)</span>
             </div>
             <div className="divide-y divide-border/60">
-              {loading && !liabilitiesTree.length ? (
-                <div className="px-4 py-2"><StatementSkeleton rows={6} /></div>
-              ) : liabilitiesTree.length ? (
-                <TreeNodeList nodes={liabilitiesTree} expanded={expanded} groupLedgers={groupLedgers} onToggle={toggleGroup} />
-              ) : (
-                <div className="px-4 py-6 text-center font-mono text-xs text-muted">
-                  No liabilities fetched yet. Ensure Tally is online and click FETCH.
-                </div>
-              )}
+              <SkeletonHandoff
+                loading={loading && !liabilitiesTree.length}
+                skeleton={<div className="px-4 py-2"><StatementSkeleton rows={6} /></div>}
+              >
+                {liabilitiesTree.length ? (
+                  <TreeNodeList nodes={liabilitiesTree} expanded={expanded} groupLedgers={groupLedgers} onToggle={toggleGroup} />
+                ) : (
+                  <div className="px-4 py-6 text-center font-mono text-xs text-muted">
+                    No liabilities fetched yet. Ensure Tally is online and click FETCH.
+                  </div>
+                )}
+              </SkeletonHandoff>
             </div>
             <div className="flex justify-between border-t border-foreground bg-background px-4 py-2.5 font-mono text-xs font-bold text-foreground">
               <span>TOTAL LIABILITIES</span>

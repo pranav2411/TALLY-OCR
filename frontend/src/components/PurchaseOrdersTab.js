@@ -7,10 +7,12 @@ import SearchableInput from "@/components/SearchableInput";
 import { useUiDialog } from "@/components/UiDialogProvider";
 import { TableSkeleton } from "@/components/Skeleton";
 import TallyDocumentModal from "@/components/TallyDocumentModal";
+import { ExpandableSearch } from "@/components/MotionUI";
 
 export default function PurchaseOrdersTab({ stockItems, prefillItem }) {
   const { showAlert, showConfirm } = useUiDialog();
   const [pos, setPos] = useState([]);
+  const [searchQuery, setSearchQuery] = useState("");
   const [tallyPos, setTallyPos] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
   const [poVoucherTypes, setPoVoucherTypes] = useState(["Purchase Order (PART)", "Purchase Order (JOB WORK)"]);
@@ -410,7 +412,8 @@ export default function PurchaseOrdersTab({ stockItems, prefillItem }) {
 
       <div className="border border-border bg-surface p-5 no-print">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <ExpandableSearch value={searchQuery} onChange={setSearchQuery} placeholder="Search PO #, supplier..." />
             <button
               onClick={() => setViewMode("local")}
               className={`px-3 py-1.5 font-mono text-xs uppercase ${viewMode === "local" ? "bg-foreground text-surface" : "border border-border bg-background text-muted hover:text-foreground"}`}
@@ -427,7 +430,8 @@ export default function PurchaseOrdersTab({ stockItems, prefillItem }) {
               Live Tally POs
             </button>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <ExpandableSearch value={searchQuery} onChange={setSearchQuery} placeholder="Search PO #, supplier..." />
             {viewMode === "local" && pos.some((p) => !p.tally_synced) && (
               <button
                 type="button"
@@ -496,7 +500,17 @@ export default function PurchaseOrdersTab({ stockItems, prefillItem }) {
                 {loading && !pos.length ? (
                   <tr><td colSpan={8}><TableSkeleton rows={5} cols={8} /></td></tr>
                 ) : null}
-                {pos.map((po) => (
+                {pos
+                  .filter((po) => {
+                    const q = searchQuery.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      (po.po_number || "").toLowerCase().includes(q) ||
+                      (po.supplier_name || "").toLowerCase().includes(q) ||
+                      (po.items || []).some((i) => (i.product_name || "").toLowerCase().includes(q))
+                    );
+                  })
+                  .map((po) => (
                   <tr key={po.id} className="hover:bg-background">
                     <td className="px-3 py-2.5 font-mono text-xs font-semibold text-foreground">{po.po_number}</td>
                     <td className="px-3 py-2.5 font-mono text-xs text-muted">{formatDateDMY(po.po_date)}</td>

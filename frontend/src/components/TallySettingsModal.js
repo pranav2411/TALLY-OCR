@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, Globe, Server, X, XCircle } from "lucide-react";
 import { apiFetch, formatDateDMY } from "@/lib/api";
 import { useUiDialog } from "@/components/UiDialogProvider";
+import { SquishToggle } from "@/components/MotionUI";
 
 export default function TallySettingsModal({ open, onClose, onSaved }) {
   const { showAlert } = useUiDialog();
@@ -154,7 +155,7 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-4 backdrop-blur-xs">
-      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto border border-foreground bg-surface p-6 shadow-xl">
+      <div className="origin-menu origin-center max-h-[90vh] w-full max-w-2xl overflow-y-auto border border-foreground bg-surface p-6 shadow-xl">
         <div className="flex items-center justify-between border-b border-border pb-3">
           <div>
             <span className="font-mono text-[10px] uppercase tracking-wider text-accent">Connection</span>
@@ -435,17 +436,14 @@ export default function TallySettingsModal({ open, onClose, onSaved }) {
                 { key: "ca_suite", label: "CA & Audit Suite" },
                 { key: "gst_reports", label: "GSTR Reports" },
               ].map((t) => (
-                <label key={t.key} className="inline-flex items-center gap-2 font-mono text-[11px] text-foreground cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={enabledTabs[t.key] !== false}
-                    onChange={(e) =>
-                      setEnabledTabs((prev) => ({ ...prev, [t.key]: e.target.checked }))
-                    }
-                    className="h-3.5 w-3.5 accent-foreground"
-                  />
-                  <span>{t.label}</span>
-                </label>
+                <SquishToggle
+                  key={t.key}
+                  checked={enabledTabs[t.key] !== false}
+                  onChange={(val) =>
+                    setEnabledTabs((prev) => ({ ...prev, [t.key]: val }))
+                  }
+                  label={t.label}
+                />
               ))}
             </div>
           </div>

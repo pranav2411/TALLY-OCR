@@ -4,6 +4,7 @@ import { CheckSquare, Download, FileSpreadsheet, FileArchive, RefreshCw, Square,
 import { API_BASE, apiFetch, formatDateDMY, formatINR, triggerFileDownload } from "@/lib/api";
 import DateInput from "@/components/DateInput";
 import { StatementSkeleton } from "@/components/Skeleton";
+import { MagneticButton, ProgressButton, SkeletonHandoff } from "@/components/MotionUI";
 import { useUiDialog } from "@/components/UiDialogProvider";
 
 function buildFys(startYear = 2018) {
@@ -311,14 +312,15 @@ export default function GstrReportsTab() {
               className="w-36 border border-gray-300 px-2.5 py-1.5 text-xs font-mono bg-white"
             />
           </div>
-          <button
+          <ProgressButton
             onClick={() => loadGst(fromDate, toDate)}
-            disabled={loading}
+            loading={loading}
+            loadingText="REFRESHING..."
             className="bg-black text-white px-4 py-1.5 text-xs font-mono flex items-center gap-1.5 hover:bg-gray-800 disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
             REFRESH
-          </button>
+          </ProgressButton>
         </div>
       </div>
 
@@ -425,9 +427,8 @@ export default function GstrReportsTab() {
       </div>
 
       {/* Preview Tabs */}
-      {loading && !gst ? (
-        <StatementSkeleton />
-      ) : gst ? (
+      <SkeletonHandoff loading={loading && !gst} skeleton={<StatementSkeleton />}>
+      {gst ? (
         <div className="bg-white border border-gray-200">
           <div className="flex flex-wrap items-center gap-1 border-b border-gray-200 px-3 pt-2 bg-gray-50">
             {[
@@ -788,6 +789,7 @@ export default function GstrReportsTab() {
           </div>
         </div>
       ) : null}
+      </SkeletonHandoff>
     </div>
   );
 }

@@ -40,6 +40,56 @@ body {
   background-size: 24px 24px;
 }
 
+@keyframes contentHandoff {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.skeleton-handoff {
+  animation: contentHandoff 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes menuOriginIn {
+  from {
+    opacity: 0;
+    transform: scale(0.93);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.origin-menu {
+  animation: menuOriginIn 170ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes progressSweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+.btn-progress-sweep {
+  animation: progressSweep 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.toggle-squish {
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 150ms ease, border-color 150ms ease;
+}
+.toggle-squish:active {
+  transform: scale(0.92, 1.06);
+}
+
 @media print {
   .no-print {
     display: none !important;

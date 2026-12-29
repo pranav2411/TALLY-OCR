@@ -96,7 +96,7 @@ export default function UiDialogProvider({ children }) {
             }
           }}
         >
-          <div className="w-full max-w-md border border-foreground bg-surface p-5 shadow-xl">
+          <div className="origin-menu origin-center w-full max-w-md border border-foreground bg-surface p-5 shadow-xl">
             <div className="flex items-center gap-2.5 border-b border-border pb-2.5">
               <img src="/logo.svg" alt="Tally Live ERP" className="h-6 w-6 border border-foreground" />
               <div>

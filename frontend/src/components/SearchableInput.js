@@ -140,7 +140,7 @@ export default function SearchableInput({
               width: `${rect.width}px`,
               zIndex: 9999,
             }}
-            className="max-h-60 overflow-y-auto overflow-x-hidden border border-foreground bg-surface shadow-lg"
+            className="origin-menu origin-top max-h-60 overflow-y-auto overflow-x-hidden border border-foreground bg-surface shadow-lg"
           >
             {filtered.map((opt, idx) => {
               const isActive = idx === activeIdx;
