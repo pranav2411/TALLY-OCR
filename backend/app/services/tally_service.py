@@ -1394,6 +1394,28 @@ def _is_tally_import_success(res: str) -> bool:
     return False
 
 
+def _signed_float(raw: Optional[str]) -> float:
+    if not raw:
+        return 0.0
+    s = clean_xml_text(str(raw)).replace(",", "")
+    m = re.search(r"([-+]?\d*\.?\d+)", s)
+    if not m:
+        return 0.0
+    try:
+        return float(m.group(1))
+    except ValueError:
+        return 0.0
+
+
+def _strip_nested_lists(xml_block: str) -> str:
+    return re.sub(
+        r"<(?:BATCHALLOCATIONS|ACCOUNTINGALLOCATIONS|BILLALLOCATIONS|CATEGORYALLOCATIONS|RATEDETAILS|COSTCENTREALLOCATIONS)\.LIST\b[^>]*>.*?</(?:BATCHALLOCATIONS|ACCOUNTINGALLOCATIONS|BILLALLOCATIONS|CATEGORYALLOCATIONS|RATEDETAILS|COSTCENTREALLOCATIONS)\.LIST>",
+        "",
+        xml_block,
+        flags=re.DOTALL,
+    )
+
+
 def _safe_float(raw: Optional[str]) -> float:
     if not raw:
         return 0.0
@@ -1489,20 +1511,28 @@ def fetch_tally_vouchers(
         ref_m = re.search(r"<REFERENCE[^>]*>([^<]+)</REFERENCE>", v)
         narr_m = re.search(r"<NARRATION[^>]*>([^<]+)</NARRATION>", v)
 
+        if re.search(r"<ISCANCELLED[^>]*>\s*Yes\s*</ISCANCELLED>", v, re.IGNORECASE):
+            continue
+        if re.search(r"<ISOPTIONAL[^>]*>\s*Yes\s*</ISOPTIONAL>", v, re.IGNORECASE):
+            continue
+
         v_date_iso = _tally_date_to_iso(clean_xml_text(date_m.group(1)) if date_m else "")
         if from_date and v_date_iso and v_date_iso < from_date:
             continue
         if to_date and v_date_iso and v_date_iso > to_date:
             continue
 
-        inv_blocks = re.findall(r"<(?:ALL)?INVENTORYENTRIES\.LIST\b[^>]*>(.*?)</(?:ALL)?INVENTORYENTRIES\.LIST>", v, re.DOTALL)
+        inv_blocks = re.findall(r"<ALLINVENTORYENTRIES\.LIST\b[^>]*>(.*?)</ALLINVENTORYENTRIES\.LIST>", v, re.DOTALL)
+        if not inv_blocks:
+            inv_blocks = re.findall(r"<INVENTORYENTRIES\.LIST\b[^>]*>(.*?)</INVENTORYENTRIES\.LIST>", v, re.DOTALL)
         items = []
         inv_subtotal = 0.0
         for ib in inv_blocks:
-            it_m = re.search(r"<STOCKITEMNAME[^>]*>([^<]+)</STOCKITEMNAME>", ib)
-            qty_m = re.search(r"<ACTUALQTY[^>]*>([^<]+)</ACTUALQTY>", ib) or re.search(r"<BILLEDQTY[^>]*>([^<]+)</BILLEDQTY>", ib)
-            amt_m = re.search(r"<AMOUNT[^>]*>([^<]+)</AMOUNT>", ib)
-            rate_m = re.search(r"<RATE[^>]*>([^<]+)</RATE>", ib)
+            ib_clean = _strip_nested_lists(ib)
+            it_m = re.search(r"<STOCKITEMNAME[^>]*>([^<]+)</STOCKITEMNAME>", ib_clean)
+            qty_m = re.search(r"<ACTUALQTY[^>]*>([^<]+)</ACTUALQTY>", ib_clean) or re.search(r"<BILLEDQTY[^>]*>([^<]+)</BILLEDQTY>", ib_clean)
+            amt_m = re.search(r"<AMOUNT[^>]*>([^<]+)</AMOUNT>", ib_clean)
+            rate_m = re.search(r"<RATE[^>]*>([^<]+)</RATE>", ib_clean)
             qty, unit = parse_qty_and_unit(qty_m.group(1) if qty_m else "1 pcs")
             amt = _safe_float(amt_m.group(1)) if amt_m else 0.0
             rate = _safe_float(rate_m.group(1)) if rate_m else 0.0
@@ -1521,26 +1551,29 @@ def fetch_tally_vouchers(
         ledger_blocks = re.findall(r"<ALLLEDGERENTRIES\.LIST\b[^>]*>(.*?)</ALLLEDGERENTRIES\.LIST>", v, re.DOTALL)
         if not ledger_blocks:
             ledger_blocks = re.findall(r"<LEDGERENTRIES\.LIST\b[^>]*>(.*?)</LEDGERENTRIES\.LIST>", v, re.DOTALL)
-        cgst = sgst = igst = party_total = round_off = 0.0
+        cgst_signed = sgst_signed = igst_signed = round_off_signed = 0.0
+        party_total = 0.0
         service_items = []
         for lb in ledger_blocks:
-            lname_m = re.search(r"<LEDGERNAME[^>]*>([^<]+)</LEDGERNAME>", lb)
-            lamt_m = re.search(r"<AMOUNT[^>]*>([^<]+)</AMOUNT>", lb)
+            lb_clean = _strip_nested_lists(lb)
+            lname_m = re.search(r"<LEDGERNAME[^>]*>([^<]+)</LEDGERNAME>", lb_clean)
+            lamt_m = re.search(r"<AMOUNT[^>]*>([^<]+)</AMOUNT>", lb_clean)
             if not lname_m or not lamt_m:
                 continue
             raw_lname = clean_xml_text(lname_m.group(1))
             lname = raw_lname.lower()
-            lamt = _safe_float(lamt_m.group(1))
+            s_amt = _signed_float(lamt_m.group(1))
+            lamt = abs(s_amt)
             if party_name and lname == party_name.lower():
                 party_total = max(party_total, lamt)
             elif "cgst" in lname:
-                cgst += lamt
+                cgst_signed += s_amt
             elif "sgst" in lname:
-                sgst += lamt
+                sgst_signed += s_amt
             elif "igst" in lname:
-                igst += lamt
+                igst_signed += s_amt
             elif "round" in lname:
-                round_off += lamt
+                round_off_signed += s_amt
             elif lamt > 0:
                 service_items.append(
                     {
@@ -1551,6 +1584,11 @@ def fetch_tally_vouchers(
                         "amount": round(lamt, 2),
                     }
                 )
+
+        cgst = abs(cgst_signed)
+        sgst = abs(sgst_signed)
+        igst = abs(igst_signed)
+        round_off = round_off_signed if party_total == 0 else 0.0
 
         if not items and service_items:
             items = service_items

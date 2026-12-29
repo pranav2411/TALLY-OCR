@@ -337,20 +337,22 @@ def _compute_gst_return_data(db: Session, from_date: str, to_date: str) -> dict:
         and (not to_date or (p.invoice_date or "") <= to_date)
     ]
 
-    # Merge live Tally Sales & Purchase vouchers so reports are never empty when Tally has data
+    # Prefer live Tally Sales & Purchase vouchers when Tally is online so synced local rows are never double-counted
     tally_sales = []
     tally_purchases = []
+    tally_online = False
     try:
         tally_sales = [
-            v for v in fetch_tally_vouchers("Sales", from_date=from_date, to_date=to_date, limit=1000)
+            v for v in fetch_tally_vouchers("Sales", from_date=from_date, to_date=to_date, limit=2000)
             if "order" not in (v.get("voucher_type") or "").lower()
         ]
         tally_purchases = [
-            v for v in fetch_tally_vouchers("Purchase", from_date=from_date, to_date=to_date, limit=1000)
+            v for v in fetch_tally_vouchers("Purchase", from_date=from_date, to_date=to_date, limit=2000)
             if "order" not in (v.get("voucher_type") or "").lower()
         ]
+        tally_online = True
     except Exception:
-        pass
+        tally_online = False
 
     b2b = []
     b2c = []
@@ -358,8 +360,52 @@ def _compute_gst_return_data(db: Session, from_date: str, to_date: str) -> dict:
     out_taxable = out_cgst = out_sgst = out_igst = 0.0
     seen_sales = set()
 
+    for tv in tally_sales:
+        vnum = str(tv.get("voucher_number") or "").strip()
+        vref = str(tv.get("reference") or "").strip()
+        if vnum:
+            seen_sales.add(vnum.lower())
+        if vref:
+            seen_sales.add(vref.lower())
+        party = (tv.get("party_name") or "").strip()
+        gstin = (tv.get("party_gstin") or "").strip() or cust_gst_map.get(party.lower(), "")
+        gchk = _validate_gstin(gstin)
+        rec = {
+            "invoice_number": vnum or "-",
+            "date": tv.get("date") or "",
+            "party_name": party,
+            "gstin": gstin,
+            "gst_status": gchk["status"],
+            "tally_synced": True,
+            "taxable": round(float(tv.get("subtotal") or 0), 2),
+            "cgst": round(float(tv.get("cgst_amount") or 0), 2),
+            "sgst": round(float(tv.get("sgst_amount") or 0), 2),
+            "igst": round(float(tv.get("igst_amount") or 0), 2),
+            "total": round(float(tv.get("grand_total") or 0), 2),
+        }
+        out_taxable = round(out_taxable + rec["taxable"], 2)
+        out_cgst = round(out_cgst + rec["cgst"], 2)
+        out_sgst = round(out_sgst + rec["sgst"], 2)
+        out_igst = round(out_igst + rec["igst"], 2)
+        if len(gstin) >= 15:
+            b2b.append(rec)
+        else:
+            b2c.append(rec)
+
     for s in sales_rows:
         inv_key = (s.invoice_number or "").strip().lower()
+        tv_key = (s.tally_voucher_number or "").strip().lower()
+        if tally_online and (s.tally_synced or (inv_key and inv_key in seen_sales) or (tv_key and tv_key in seen_sales)):
+            # Still extract HSN details from local items if available, without double-counting totals
+            for it in s.items or []:
+                hsn = (it.hsn_code or "UNSPECIFIED").strip() or "UNSPECIFIED"
+                bucket = hsn_map.setdefault(hsn, {"hsn": hsn, "qty": 0.0, "taxable": 0.0, "tax": 0.0})
+                amt = float(it.amount or 0)
+                rate = float(it.gst_percent or s.gst_percent or 0)
+                bucket["qty"] = round(bucket["qty"] + float(it.quantity or 0), 2)
+                bucket["taxable"] = round(bucket["taxable"] + amt, 2)
+                bucket["tax"] = round(bucket["tax"] + round(amt * rate / 100.0, 2), 2)
+            continue
         if inv_key:
             seen_sales.add(inv_key)
         gstin = (s.customer_gst or "").strip() or cust_gst_map.get((s.customer_name or "").strip().lower(), "")
@@ -395,42 +441,49 @@ def _compute_gst_return_data(db: Session, from_date: str, to_date: str) -> dict:
             bucket["taxable"] = round(bucket["taxable"] + amt, 2)
             bucket["tax"] = round(bucket["tax"] + round(amt * rate / 100.0, 2), 2)
 
-    for tv in tally_sales:
-        vnum = str(tv.get("voucher_number") or "").strip()
-        if vnum and vnum.lower() in seen_sales:
-            continue
-        if vnum:
-            seen_sales.add(vnum.lower())
-        party = (tv.get("party_name") or "").strip()
-        gstin = (tv.get("party_gstin") or "").strip() or cust_gst_map.get(party.lower(), "")
-        gchk = _validate_gstin(gstin)
-        rec = {
-            "invoice_number": vnum or "-",
-            "date": tv.get("date") or "",
-            "party_name": party,
-            "gstin": gstin,
-            "gst_status": gchk["status"],
-            "tally_synced": True,
-            "taxable": round(float(tv.get("subtotal") or 0), 2),
-            "cgst": round(float(tv.get("cgst_amount") or 0), 2),
-            "sgst": round(float(tv.get("sgst_amount") or 0), 2),
-            "igst": round(float(tv.get("igst_amount") or 0), 2),
-            "total": round(float(tv.get("grand_total") or 0), 2),
-        }
-        out_taxable = round(out_taxable + rec["taxable"], 2)
-        out_cgst = round(out_cgst + rec["cgst"], 2)
-        out_sgst = round(out_sgst + rec["sgst"], 2)
-        out_igst = round(out_igst + rec["igst"], 2)
-        if len(gstin) >= 15:
-            b2b.append(rec)
-        else:
-            b2c.append(rec)
-
     gstr2b_register = []
     in_taxable = in_cgst = in_sgst = in_igst = in_total = 0.0
     seen_purch = set()
+
+    for tv in tally_purchases:
+        vnum = str(tv.get("voucher_number") or "").strip()
+        vref = str(tv.get("reference") or "").strip()
+        if vnum:
+            seen_purch.add(vnum.lower())
+        if vref:
+            seen_purch.add(vref.lower())
+        party = (tv.get("party_name") or "").strip()
+        vgstin = (tv.get("party_gstin") or "").strip() or vend_gst_map.get(party.lower(), "")
+        gchk = _validate_gstin(vgstin)
+        taxable = round(float(tv.get("subtotal") or 0), 2)
+        cgst = round(float(tv.get("cgst_amount") or 0), 2)
+        sgst = round(float(tv.get("sgst_amount") or 0), 2)
+        igst = round(float(tv.get("igst_amount") or 0), 2)
+        total = round(float(tv.get("grand_total") or 0), 2)
+        in_taxable = round(in_taxable + taxable, 2)
+        in_cgst = round(in_cgst + cgst, 2)
+        in_sgst = round(in_sgst + sgst, 2)
+        in_igst = round(in_igst + igst, 2)
+        in_total = round(in_total + total, 2)
+        gstr2b_register.append({
+            "invoice_number": vref or vnum or "-",
+            "date": tv.get("date") or "",
+            "party_name": party,
+            "gstin": vgstin,
+            "gst_status": gchk["status"],
+            "gst_type": "IGST" if igst > 0 else "CGST_SGST",
+            "taxable": taxable,
+            "cgst": cgst,
+            "sgst": sgst,
+            "igst": igst,
+            "total": total,
+            "tally_synced": True,
+        })
+
     for p in purchase_rows:
         inv_key = (p.invoice_number or "").strip().lower()
+        if tally_online and (p.tally_synced or (inv_key and inv_key in seen_purch)):
+            continue
         if inv_key:
             seen_purch.add(inv_key)
         vgstin = (p.vendor_gst or "").strip() or vend_gst_map.get((p.vendor_name or "").strip().lower(), "")
@@ -458,40 +511,6 @@ def _compute_gst_return_data(db: Session, from_date: str, to_date: str) -> dict:
             "igst": igst,
             "total": total,
             "tally_synced": bool(p.tally_synced),
-        })
-
-    for tv in tally_purchases:
-        vnum = str(tv.get("voucher_number") or "").strip()
-        if vnum and vnum.lower() in seen_purch:
-            continue
-        if vnum:
-            seen_purch.add(vnum.lower())
-        party = (tv.get("party_name") or "").strip()
-        vgstin = (tv.get("party_gstin") or "").strip() or vend_gst_map.get(party.lower(), "")
-        gchk = _validate_gstin(vgstin)
-        taxable = round(float(tv.get("subtotal") or 0), 2)
-        cgst = round(float(tv.get("cgst_amount") or 0), 2)
-        sgst = round(float(tv.get("sgst_amount") or 0), 2)
-        igst = round(float(tv.get("igst_amount") or 0), 2)
-        total = round(float(tv.get("grand_total") or 0), 2)
-        in_taxable = round(in_taxable + taxable, 2)
-        in_cgst = round(in_cgst + cgst, 2)
-        in_sgst = round(in_sgst + sgst, 2)
-        in_igst = round(in_igst + igst, 2)
-        in_total = round(in_total + total, 2)
-        gstr2b_register.append({
-            "invoice_number": vnum or "-",
-            "date": tv.get("date") or "",
-            "party_name": party,
-            "gstin": vgstin,
-            "gst_status": gchk["status"],
-            "gst_type": "IGST" if igst > 0 else "CGST_SGST",
-            "taxable": taxable,
-            "cgst": cgst,
-            "sgst": sgst,
-            "igst": igst,
-            "total": total,
-            "tally_synced": True,
         })
 
     net_cgst = round(out_cgst - in_cgst, 2)

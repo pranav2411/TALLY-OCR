@@ -432,31 +432,39 @@ async def reconcile_gstr2b(
 
     books = db.query(ScannedInvoice).all()
     book_by_inv = {}
+    tally_online = False
+    try:
+        for tv in fetch_tally_vouchers("Purchase", limit=2000):
+            if "order" in (tv.get("voucher_type") or "").lower():
+                continue
+            vnum = str(tv.get("voucher_number") or "").strip()
+            vref = str(tv.get("reference") or "").strip()
+            key_str = vref or vnum
+            if not key_str:
+                continue
+            rec = {
+                "invoice_number": key_str,
+                "vendor_name": tv.get("party_name") or "",
+                "amount": float(tv.get("grand_total") or 0),
+                "date": tv.get("date") or "",
+            }
+            book_by_inv[key_str.lower()] = rec
+            if vnum and vnum.lower() != key_str.lower():
+                book_by_inv[vnum.lower()] = rec
+        tally_online = True
+    except Exception:
+        tally_online = False
+
     for b in books:
-        if b.invoice_number:
+        if tally_online and b.tally_synced:
+            continue
+        if b.invoice_number and b.invoice_number.strip().lower() not in book_by_inv:
             book_by_inv[b.invoice_number.strip().lower()] = {
                 "invoice_number": b.invoice_number,
                 "vendor_name": b.vendor_name,
                 "amount": float(b.total_amount or 0),
                 "date": b.invoice_date,
             }
-    try:
-        for tv in fetch_tally_vouchers("Purchase", limit=1500):
-            if "order" in (tv.get("voucher_type") or "").lower():
-                continue
-            vnum = str(tv.get("voucher_number") or "").strip()
-            if not vnum:
-                continue
-            k = vnum.lower()
-            if k not in book_by_inv:
-                book_by_inv[k] = {
-                    "invoice_number": vnum,
-                    "vendor_name": tv.get("party_name") or "",
-                    "amount": float(tv.get("grand_total") or 0),
-                    "date": tv.get("date") or "",
-                }
-    except Exception:
-        pass
 
     matched = []
     amount_mismatch = []
