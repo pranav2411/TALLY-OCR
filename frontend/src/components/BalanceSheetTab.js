@@ -223,7 +223,7 @@ export default function BalanceSheetTab() {
               onClick={() => fetchSheet(fromDate, toDate)}
               loading={loading}
               loadingText="FETCHING..."
-              className="inline-flex items-center gap-1.5 bg-foreground px-3.5 py-2 font-mono text-xs font-medium text-surface hover:bg-accent disabled:opacity-50"
+              className="min-w-[110px] inline-flex items-center gap-1.5 bg-foreground px-3.5 py-2 font-mono text-xs font-medium text-surface hover:bg-accent disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> FETCH
             </ProgressButton>

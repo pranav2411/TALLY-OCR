@@ -347,7 +347,7 @@ export default function HomePage() {
               onClick={handleQuickSyncAll}
               loading={syncingAll}
               loadingText="SYNCING..."
-              className="inline-flex h-8 items-center gap-1.5 bg-foreground px-3 font-mono text-xs font-medium text-surface transition-colors hover:bg-accent disabled:opacity-50"
+              className="min-w-[114px] inline-flex h-8 items-center gap-1.5 bg-foreground px-3 font-mono text-xs font-medium text-surface transition-colors hover:bg-accent disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${syncingAll ? "animate-spin" : ""}`} />
               <span>SYNC TALLY</span>

@@ -112,7 +112,7 @@ export function ProgressButton({
   return (
     <MagneticButton
       disabled={disabled || loading}
-      className={`relative overflow-hidden ${loading ? "cursor-wait" : ""} ${className}`}
+      className={`relative overflow-hidden whitespace-nowrap justify-center shrink-0 ${loading ? "cursor-wait" : ""} ${className}`}
       {...props}
     >
       {loading && (

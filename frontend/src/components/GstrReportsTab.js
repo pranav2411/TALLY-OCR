@@ -298,7 +298,7 @@ export default function GstrReportsTab() {
                 setSelectedFy("CUSTOM");
                 setFromDate(e.target.value);
               }}
-              className="w-36 border border-gray-300 px-2.5 py-1.5 text-xs font-mono bg-white"
+              className="w-32 border border-gray-300 px-2.5 py-1.5 text-xs font-mono bg-white"
             />
           </div>
           <div>
@@ -309,14 +309,14 @@ export default function GstrReportsTab() {
                 setSelectedFy("CUSTOM");
                 setToDate(e.target.value);
               }}
-              className="w-36 border border-gray-300 px-2.5 py-1.5 text-xs font-mono bg-white"
+              className="w-32 border border-gray-300 px-2.5 py-1.5 text-xs font-mono bg-white"
             />
           </div>
           <ProgressButton
             onClick={() => loadGst(fromDate, toDate)}
             loading={loading}
             loadingText="REFRESHING..."
-            className="bg-black text-white px-4 py-1.5 text-xs font-mono flex items-center gap-1.5 hover:bg-gray-800 disabled:opacity-50"
+            className="min-w-[118px] bg-black text-white px-3.5 py-1.5 text-xs font-mono flex items-center gap-1.5 hover:bg-gray-800 disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
             REFRESH
@@ -459,29 +459,29 @@ export default function GstrReportsTab() {
                 <div className="border border-gray-200 p-3">
                   <div className="font-mono text-gray-500 text-[10px]">3.1 OUTWARD TAX (SALES)</div>
                   <div className="mt-2 space-y-1 font-mono">
-                    <div className="flex justify-between"><span>Taxable:</span><span>₹{formatINR(gst.gstr3b.outward_taxable)}</span></div>
-                    <div className="flex justify-between"><span>CGST:</span><span>₹{formatINR(gst.gstr3b.output_cgst)}</span></div>
-                    <div className="flex justify-between"><span>SGST:</span><span>₹{formatINR(gst.gstr3b.output_sgst)}</span></div>
-                    <div className="flex justify-between"><span>IGST:</span><span>₹{formatINR(gst.gstr3b.output_igst)}</span></div>
+                    <div className="flex justify-between"><span>Taxable:</span><span>{formatINR(gst.gstr3b.outward_taxable)}</span></div>
+                    <div className="flex justify-between"><span>CGST:</span><span>{formatINR(gst.gstr3b.output_cgst)}</span></div>
+                    <div className="flex justify-between"><span>SGST:</span><span>{formatINR(gst.gstr3b.output_sgst)}</span></div>
+                    <div className="flex justify-between"><span>IGST:</span><span>{formatINR(gst.gstr3b.output_igst)}</span></div>
                   </div>
                 </div>
                 <div className="border border-gray-200 p-3">
                   <div className="font-mono text-gray-500 text-[10px]">4. ELIGIBLE ITC (PURCHASES)</div>
                   <div className="mt-2 space-y-1 font-mono">
-                    <div className="flex justify-between"><span>Taxable:</span><span>₹{formatINR(gst.gstr3b.inward_taxable)}</span></div>
-                    <div className="flex justify-between"><span>CGST ITC:</span><span>₹{formatINR(gst.gstr3b.itc_cgst)}</span></div>
-                    <div className="flex justify-between"><span>SGST ITC:</span><span>₹{formatINR(gst.gstr3b.itc_sgst)}</span></div>
-                    <div className="flex justify-between"><span>IGST ITC:</span><span>₹{formatINR(gst.gstr3b.itc_igst)}</span></div>
+                    <div className="flex justify-between"><span>Taxable:</span><span>{formatINR(gst.gstr3b.inward_taxable)}</span></div>
+                    <div className="flex justify-between"><span>CGST ITC:</span><span>{formatINR(gst.gstr3b.itc_cgst)}</span></div>
+                    <div className="flex justify-between"><span>SGST ITC:</span><span>{formatINR(gst.gstr3b.itc_sgst)}</span></div>
+                    <div className="flex justify-between"><span>IGST ITC:</span><span>{formatINR(gst.gstr3b.itc_igst)}</span></div>
                   </div>
                 </div>
                 <div className="border border-gray-200 p-3 bg-gray-50">
                   <div className="font-mono text-gray-500 text-[10px]">6.1 NET GST PAYABLE</div>
                   <div className="mt-2 space-y-1 font-mono">
-                    <div className="flex justify-between"><span>CGST:</span><span>₹{formatINR(gst.gstr3b.net_payable_cgst)}</span></div>
-                    <div className="flex justify-between"><span>SGST:</span><span>₹{formatINR(gst.gstr3b.net_payable_sgst)}</span></div>
-                    <div className="flex justify-between"><span>IGST:</span><span>₹{formatINR(gst.gstr3b.net_payable_igst)}</span></div>
+                    <div className="flex justify-between"><span>CGST:</span><span>{formatINR(gst.gstr3b.net_payable_cgst)}</span></div>
+                    <div className="flex justify-between"><span>SGST:</span><span>{formatINR(gst.gstr3b.net_payable_sgst)}</span></div>
+                    <div className="flex justify-between"><span>IGST:</span><span>{formatINR(gst.gstr3b.net_payable_igst)}</span></div>
                     <div className="flex justify-between font-bold border-t border-gray-300 pt-1 mt-1">
-                      <span>TOTAL PAYABLE:</span><span>₹{formatINR(gst.gstr3b.net_total_payable)}</span>
+                      <span>TOTAL PAYABLE:</span><span>{formatINR(gst.gstr3b.net_total_payable)}</span>
                     </div>
                   </div>
                 </div>
@@ -513,8 +513,8 @@ export default function GstrReportsTab() {
                         <td className="p-2 font-mono">{formatDateDMY(r.date)}</td>
                         <td className="p-2">{r.party_name}</td>
                         <td className="p-2 font-mono text-gray-500">{r.gstin || "-"}</td>
-                        <td className="p-2 text-right font-mono">₹{formatINR(r.taxable)}</td>
-                        <td className="p-2 text-right font-mono font-semibold">₹{formatINR(r.total)}</td>
+                        <td className="p-2 text-right font-mono">{formatINR(r.taxable)}</td>
+                        <td className="p-2 text-right font-mono font-semibold">{formatINR(r.total)}</td>
                       </tr>
                     ))}
                     {(gst.gstr1?.b2b?.length || 0) + (gst.gstr1?.b2c?.length || 0) === 0 && (
@@ -548,11 +548,11 @@ export default function GstrReportsTab() {
                         <td className="p-2 font-mono">{formatDateDMY(r.date)}</td>
                         <td className="p-2">{r.party_name}</td>
                         <td className="p-2 font-mono text-gray-500">{r.gstin || "-"}</td>
-                        <td className="p-2 text-right font-mono">₹{formatINR(r.taxable)}</td>
-                        <td className="p-2 text-right font-mono">₹{formatINR(r.cgst)}</td>
-                        <td className="p-2 text-right font-mono">₹{formatINR(r.sgst)}</td>
-                        <td className="p-2 text-right font-mono">₹{formatINR(r.igst)}</td>
-                        <td className="p-2 text-right font-mono font-semibold">₹{formatINR(r.total)}</td>
+                        <td className="p-2 text-right font-mono">{formatINR(r.taxable)}</td>
+                        <td className="p-2 text-right font-mono">{formatINR(r.cgst)}</td>
+                        <td className="p-2 text-right font-mono">{formatINR(r.sgst)}</td>
+                        <td className="p-2 text-right font-mono">{formatINR(r.igst)}</td>
+                        <td className="p-2 text-right font-mono font-semibold">{formatINR(r.total)}</td>
                       </tr>
                     ))}
                     {(gst.gstr2b_register?.rows || []).length === 0 && (
@@ -579,8 +579,8 @@ export default function GstrReportsTab() {
                       <tr key={i}>
                         <td className="p-2 font-mono font-semibold">{h.hsn}</td>
                         <td className="p-2 text-right font-mono">{h.qty}</td>
-                        <td className="p-2 text-right font-mono">₹{formatINR(h.taxable)}</td>
-                        <td className="p-2 text-right font-mono">₹{formatINR(h.tax)}</td>
+                        <td className="p-2 text-right font-mono">{formatINR(h.taxable)}</td>
+                        <td className="p-2 text-right font-mono">{formatINR(h.tax)}</td>
                       </tr>
                     ))}
                     {(gst.gstr1?.hsn_summary || []).length === 0 && (
@@ -694,7 +694,7 @@ export default function GstrReportsTab() {
                               </span>
                             </td>
                             <td className="p-2 font-mono">{r.tally_synced ? "SYNCED" : "PENDING"}</td>
-                            <td className="p-2 text-right font-mono">₹{formatINR(r.total)}</td>
+                            <td className="p-2 text-right font-mono">{formatINR(r.total)}</td>
                             <td className="p-2 text-right">
                               <button
                                 onClick={() => {
@@ -758,8 +758,8 @@ export default function GstrReportsTab() {
                           <td className="p-2 font-mono text-amber-700 font-bold">MISMATCH</td>
                           <td className="p-2 font-mono">{r.invoice_number}</td>
                           <td className="p-2">{r.vendor_name}</td>
-                          <td className="p-2 text-right font-mono">₹{formatINR(r.portal_amount)}</td>
-                          <td className="p-2 text-right font-mono">₹{formatINR(r.books_amount)}</td>
+                          <td className="p-2 text-right font-mono">{formatINR(r.portal_amount)}</td>
+                          <td className="p-2 text-right font-mono">{formatINR(r.books_amount)}</td>
                         </tr>
                       ))}
                       {(reconData.missing_in_books || []).map((r, i) => (
@@ -767,7 +767,7 @@ export default function GstrReportsTab() {
                           <td className="p-2 font-mono text-red-700 font-bold">MISSING IN BOOKS</td>
                           <td className="p-2 font-mono">{r.invoice_number}</td>
                           <td className="p-2">{r.vendor_name}</td>
-                          <td className="p-2 text-right font-mono">₹{formatINR(r.amount)}</td>
+                          <td className="p-2 text-right font-mono">{formatINR(r.amount)}</td>
                           <td className="p-2 text-right font-mono">-</td>
                         </tr>
                       ))}
@@ -777,7 +777,7 @@ export default function GstrReportsTab() {
                           <td className="p-2 font-mono">{r.invoice_number}</td>
                           <td className="p-2">{r.vendor_name}</td>
                           <td className="p-2 text-right font-mono">-</td>
-                          <td className="p-2 text-right font-mono">₹{formatINR(r.books_amount)}</td>
+                          <td className="p-2 text-right font-mono">{formatINR(r.books_amount)}</td>
                         </tr>
                       ))}
                     </tbody>
