@@ -389,7 +389,18 @@ async def reconcile_gstr2b(
     elif fname.endswith(".xlsx"):
         wb = load_workbook(BytesIO(content), data_only=True)
         ws = wb.active
-        headers = [str(c.value or "").strip().lower() for c in next(ws.iter_rows(min_row=1, max_row=1))]
+        all_rows = list(ws.iter_rows(values_only=True))
+        header_row_idx = 0
+        headers = []
+        for r_idx, row in enumerate(all_rows[:15]):
+            cand = [str(c or "").strip().lower() for c in row]
+            if any("invoice" in h or "inum" in h or "bill no" in h for h in cand):
+                header_row_idx = r_idx
+                headers = cand
+                break
+        if not headers and all_rows:
+            headers = [str(c or "").strip().lower() for c in all_rows[0]]
+
         def _col(keywords):
             for idx, h in enumerate(headers):
                 if any(k in h for k in keywords):
@@ -399,19 +410,19 @@ async def reconcile_gstr2b(
         gst_col = _col(["gstin", "ctin"])
         name_col = _col(["trade", "legal", "vendor", "supplier", "party"])
         amt_col = _col(["invoice value", "total", "val", "amount"])
-        for row in ws.iter_rows(min_row=2, values_only=True):
-            inv_no = str(row[inv_col] or "").strip() if inv_col is not None else ""
+        for row in all_rows[header_row_idx + 1:]:
+            inv_no = str(row[inv_col] or "").strip() if inv_col is not None and inv_col < len(row) else ""
             if not inv_no:
                 continue
             try:
-                amt = float(str(row[amt_col] or 0).replace(",", "")) if amt_col is not None else 0.0
+                amt = float(str(row[amt_col] or 0).replace(",", "")) if amt_col is not None and amt_col < len(row) else 0.0
             except ValueError:
                 amt = 0.0
             portal_rows.append(
                 {
                     "invoice_number": inv_no,
-                    "gstin": str(row[gst_col] or "").strip() if gst_col is not None else "",
-                    "vendor_name": str(row[name_col] or "").strip() if name_col is not None else "",
+                    "gstin": str(row[gst_col] or "").strip() if gst_col is not None and gst_col < len(row) else "",
+                    "vendor_name": str(row[name_col] or "").strip() if name_col is not None and name_col < len(row) else "",
                     "date": "",
                     "amount": round(amt, 2),
                 }
@@ -420,7 +431,32 @@ async def reconcile_gstr2b(
         raise HTTPException(status_code=400, detail="Upload a GSTR-2B .xlsx or .json file.")
 
     books = db.query(ScannedInvoice).all()
-    book_by_inv = {b.invoice_number.strip().lower(): b for b in books if b.invoice_number}
+    book_by_inv = {}
+    for b in books:
+        if b.invoice_number:
+            book_by_inv[b.invoice_number.strip().lower()] = {
+                "invoice_number": b.invoice_number,
+                "vendor_name": b.vendor_name,
+                "amount": float(b.total_amount or 0),
+                "date": b.invoice_date,
+            }
+    try:
+        for tv in fetch_tally_vouchers("Purchase", limit=1500):
+            if "order" in (tv.get("voucher_type") or "").lower():
+                continue
+            vnum = str(tv.get("voucher_number") or "").strip()
+            if not vnum:
+                continue
+            k = vnum.lower()
+            if k not in book_by_inv:
+                book_by_inv[k] = {
+                    "invoice_number": vnum,
+                    "vendor_name": tv.get("party_name") or "",
+                    "amount": float(tv.get("grand_total") or 0),
+                    "date": tv.get("date") or "",
+                }
+    except Exception:
+        pass
 
     matched = []
     amount_mismatch = []
@@ -434,12 +470,12 @@ async def reconcile_gstr2b(
             missing_in_books.append(pr)
         else:
             seen_book_keys.add(key)
-            diff = round(abs(float(b.total_amount or 0) - float(pr["amount"] or 0)), 2)
+            diff = round(abs(float(b["amount"] or 0) - float(pr["amount"] or 0)), 2)
             item = {
                 "invoice_number": pr["invoice_number"],
-                "vendor_name": b.vendor_name or pr["vendor_name"],
+                "vendor_name": b["vendor_name"] or pr["vendor_name"],
                 "portal_amount": pr["amount"],
-                "books_amount": float(b.total_amount or 0),
+                "books_amount": float(b["amount"] or 0),
                 "difference": diff,
             }
             if diff <= 2.0:
@@ -449,10 +485,10 @@ async def reconcile_gstr2b(
 
     missing_in_gstr2b = [
         {
-            "invoice_number": b.invoice_number,
-            "vendor_name": b.vendor_name,
-            "books_amount": float(b.total_amount or 0),
-            "date": b.invoice_date,
+            "invoice_number": b["invoice_number"],
+            "vendor_name": b["vendor_name"],
+            "books_amount": float(b["amount"] or 0),
+            "date": b["date"],
         }
         for k, b in book_by_inv.items()
         if k not in seen_book_keys
@@ -460,7 +496,7 @@ async def reconcile_gstr2b(
 
     return {
         "portal_count": len(portal_rows),
-        "books_count": len(books),
+        "books_count": len(book_by_inv),
         "matched": matched,
         "amount_mismatch": amount_mismatch,
         "missing_in_books": missing_in_books,

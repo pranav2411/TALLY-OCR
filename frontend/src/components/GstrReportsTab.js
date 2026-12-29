@@ -64,6 +64,7 @@ export default function GstrReportsTab() {
 
   const [reconciling, setReconciling] = useState(false);
   const [reconData, setReconData] = useState(null);
+  const [reconFilter, setReconFilter] = useState("ALL");
   const [gstStatusData, setGstStatusData] = useState(null);
   const [gstStatusFilter, setGstStatusFilter] = useState("ALL");
   const [gstSearch, setGstSearch] = useState("");
@@ -147,6 +148,34 @@ export default function GstrReportsTab() {
   }
 
   const chosenKeys = REPORT_CARDS.map((r) => r.key).filter((k) => selectedReports[k]);
+  const reconStatusByInv = {};
+  if (reconData) {
+    for (const r of reconData.matched || []) {
+      reconStatusByInv[String(r.invoice_number || "").trim().toLowerCase()] = "RECONCILED";
+    }
+    for (const r of reconData.amount_mismatch || []) {
+      reconStatusByInv[String(r.invoice_number || "").trim().toLowerCase()] = "MISMATCH";
+    }
+    for (const r of reconData.missing_in_gstr2b || []) {
+      reconStatusByInv[String(r.invoice_number || "").trim().toLowerCase()] = "MISSING IN 2B";
+    }
+  }
+
+  function renderReconBadge(invNo, isPurchase = true) {
+    if (!isPurchase) return <span className="text-gray-400">-</span>;
+    if (!reconData) {
+      return <span className="px-1.5 py-0.5 text-[10px] font-mono border border-gray-200 bg-gray-50 text-gray-500">NOT CHECKED</span>;
+    }
+    const st = reconStatusByInv[String(invNo || "").trim().toLowerCase()] || "NOT IN 2B";
+    const cls =
+      st === "RECONCILED"
+        ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+        : st === "MISMATCH"
+        ? "border-amber-300 bg-amber-50 text-amber-800"
+        : "border-blue-300 bg-blue-50 text-blue-800";
+    return <span className={`px-1.5 py-0.5 text-[10px] font-mono border ${cls}`}>{st}</span>;
+  }
+
   const allSelected = chosenKeys.length === REPORT_CARDS.length;
 
   function toggleSelectAll() {
@@ -539,6 +568,7 @@ export default function GstrReportsTab() {
                       <th className="p-2 text-right">SGST</th>
                       <th className="p-2 text-right">IGST</th>
                       <th className="p-2 text-right">TOTAL</th>
+                      <th className="p-2 text-left">2B RECON STATUS</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
@@ -553,10 +583,11 @@ export default function GstrReportsTab() {
                         <td className="p-2 text-right font-mono">{formatINR(r.sgst)}</td>
                         <td className="p-2 text-right font-mono">{formatINR(r.igst)}</td>
                         <td className="p-2 text-right font-mono font-semibold">{formatINR(r.total)}</td>
+                        <td className="p-2">{renderReconBadge(r.invoice_number, true)}</td>
                       </tr>
                     ))}
                     {(gst.gstr2b_register?.rows || []).length === 0 && (
-                      <tr><td colSpan={9} className="p-6 text-center text-gray-400">No purchase invoices in this period.</td></tr>
+                      <tr><td colSpan={10} className="p-6 text-center text-gray-400">No purchase invoices in this period.</td></tr>
                     )}
                   </tbody>
                 </table>
@@ -660,6 +691,7 @@ export default function GstrReportsTab() {
                         <th className="p-2 text-left">PARTY</th>
                         <th className="p-2 text-left">GSTIN</th>
                         <th className="p-2 text-left">GST STATUS</th>
+                        <th className="p-2 text-left">2B RECON</th>
                         <th className="p-2 text-left">TALLY</th>
                         <th className="p-2 text-right">TOTAL</th>
                         <th className="p-2 text-right">ACTION</th>
@@ -693,6 +725,7 @@ export default function GstrReportsTab() {
                                 {r.gst_status}{r.state ? ` (${r.state})` : ""}
                               </span>
                             </td>
+                            <td className="p-2">{renderReconBadge(r.invoice_number, r.category === "PURCHASE")}</td>
                             <td className="p-2 font-mono">{r.tally_synced ? "SYNCED" : "PENDING"}</td>
                             <td className="p-2 text-right font-mono">{formatINR(r.total)}</td>
                             <td className="p-2 text-right">
@@ -728,11 +761,23 @@ export default function GstrReportsTab() {
               ) : (
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap gap-3 text-xs font-mono">
-                    <span className="text-emerald-700 font-bold">Matched: {reconData.matched?.length || 0}</span>
-                    <span className="text-amber-700 font-bold">Mismatch: {reconData.amount_mismatch?.length || 0}</span>
-                    <span className="text-red-700 font-bold">Missing in Books: {reconData.missing_in_books?.length || 0}</span>
-                    <span className="text-blue-700 font-bold">Missing in 2B: {reconData.missing_in_gstr2b?.length || 0}</span>
+                  <div className="flex flex-wrap gap-1.5 text-xs font-mono">
+                    {[
+                      { id: "ALL", label: `All (${(reconData.matched?.length || 0) + (reconData.amount_mismatch?.length || 0) + (reconData.missing_in_books?.length || 0) + (reconData.missing_in_gstr2b?.length || 0)})`, cls: "border-gray-300" },
+                      { id: "RECONCILED", label: `Reconciled: ${reconData.matched?.length || 0}`, cls: "border-emerald-300 text-emerald-700 bg-emerald-50" },
+                      { id: "MISMATCH", label: `Mismatch: ${reconData.amount_mismatch?.length || 0}`, cls: "border-amber-300 text-amber-700 bg-amber-50" },
+                      { id: "MISSING_BOOKS", label: `Missing in Books: ${reconData.missing_in_books?.length || 0}`, cls: "border-red-300 text-red-700 bg-red-50" },
+                      { id: "MISSING_2B", label: `Missing in 2B: ${reconData.missing_in_gstr2b?.length || 0}`, cls: "border-blue-300 text-blue-700 bg-blue-50" },
+                    ].map((pill) => (
+                      <button
+                        key={pill.id}
+                        type="button"
+                        onClick={() => setReconFilter(pill.id)}
+                        className={`border px-2.5 py-1 font-bold transition-colors ${pill.cls} ${reconFilter === pill.id ? "ring-1 ring-black" : "opacity-80 hover:opacity-100"}`}
+                      >
+                        {pill.label}
+                      </button>
+                    ))}
                   </div>
                   <button
                     onClick={downloadReconcileExcel}
@@ -753,7 +798,16 @@ export default function GstrReportsTab() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
-                      {(reconData.amount_mismatch || []).map((r, i) => (
+                      {(reconFilter === "ALL" || reconFilter === "RECONCILED") && (reconData.matched || []).map((r, i) => (
+                        <tr key={`ok-${i}`} className="bg-emerald-50/40">
+                          <td className="p-2 font-mono text-emerald-700 font-bold">RECONCILED</td>
+                          <td className="p-2 font-mono">{r.invoice_number}</td>
+                          <td className="p-2">{r.vendor_name}</td>
+                          <td className="p-2 text-right font-mono">{formatINR(r.portal_amount)}</td>
+                          <td className="p-2 text-right font-mono">{formatINR(r.books_amount)}</td>
+                        </tr>
+                      ))}
+                      {(reconFilter === "ALL" || reconFilter === "MISMATCH") && (reconData.amount_mismatch || []).map((r, i) => (
                         <tr key={`mm-${i}`} className="bg-amber-50/40">
                           <td className="p-2 font-mono text-amber-700 font-bold">MISMATCH</td>
                           <td className="p-2 font-mono">{r.invoice_number}</td>
@@ -762,7 +816,7 @@ export default function GstrReportsTab() {
                           <td className="p-2 text-right font-mono">{formatINR(r.books_amount)}</td>
                         </tr>
                       ))}
-                      {(reconData.missing_in_books || []).map((r, i) => (
+                      {(reconFilter === "ALL" || reconFilter === "MISSING_BOOKS") && (reconData.missing_in_books || []).map((r, i) => (
                         <tr key={`mb-${i}`} className="bg-red-50/40">
                           <td className="p-2 font-mono text-red-700 font-bold">MISSING IN BOOKS</td>
                           <td className="p-2 font-mono">{r.invoice_number}</td>
@@ -771,7 +825,7 @@ export default function GstrReportsTab() {
                           <td className="p-2 text-right font-mono">-</td>
                         </tr>
                       ))}
-                      {(reconData.missing_in_gstr2b || []).map((r, i) => (
+                      {(reconFilter === "ALL" || reconFilter === "MISSING_2B") && (reconData.missing_in_gstr2b || []).map((r, i) => (
                         <tr key={`m2-${i}`} className="bg-blue-50/40">
                           <td className="p-2 font-mono text-blue-700 font-bold">MISSING IN 2B</td>
                           <td className="p-2 font-mono">{r.invoice_number}</td>
