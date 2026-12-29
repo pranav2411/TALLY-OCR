@@ -1099,7 +1099,13 @@ def get_balance_sheet(from_date: Optional[str] = None, to_date: Optional[str] = 
 def _flatten_bs_tree(nodes: list, expanded_set: set, expand_all: bool, from_date: str = "", to_date: str = "", depth: int = 0) -> list:
     rows = []
     for n in nodes or []:
-        rows.append({"name": ("   " * depth) + n["name"], "amount": n["amount"], "is_sub": depth > 0})
+        rows.append({
+            "name": ("   " * depth) + n["name"],
+            "amount": n["amount"],
+            "is_sub": depth > 0,
+            "depth": depth,
+            "is_ledger": bool(n.get("is_ledger")),
+        })
         children = list(n.get("children") or [])
         if expand_all or n["name"] in expanded_set:
             if not n.get("is_ledger") and n["name"] != "Profit & Loss A/c":
@@ -1127,6 +1133,8 @@ def export_balance_sheet_excel(
     ws.title = "Balance Sheet"
     bold_font = Font(bold=True)
     header_fill = PatternFill(start_color="F3F4F6", end_color="F3F4F6", fill_type="solid")
+    parent_fill = PatternFill(start_color="FFE8D6", end_color="FFE8D6", fill_type="solid")
+    subgroup_fill = PatternFill(start_color="FFF7ED", end_color="FFF7ED", fill_type="solid")
 
     ws.append(["Company", data.get("company") or "", "Period", f"{_dmy(data.get('from_date'))} to {_dmy(data.get('to_date'))}"])
     ws.append([])
@@ -1144,19 +1152,37 @@ def export_balance_sheet_excel(
         liabs = data.get("liabilities") or []
         assets = data.get("assets") or []
 
+    def _nz(val):
+        v = float(val or 0)
+        return v if abs(v) >= 0.005 else ""
+
     max_len = max(len(liabs), len(assets))
     for i in range(max_len):
         l_row = liabs[i] if i < len(liabs) else None
         a_row = assets[i] if i < len(assets) else None
         l_name = l_row["name"] if l_row else ""
-        l_amt = l_row["amount"] if l_row else ""
+        l_amt = _nz(l_row["amount"]) if l_row else ""
         a_name = a_row["name"] if a_row else ""
-        a_amt = a_row["amount"] if a_row else ""
+        a_amt = _nz(a_row["amount"]) if a_row else ""
         ws.append([l_name, l_amt, a_name, a_amt])
+        row_cells = ws[ws.max_row]
+        if l_row and not l_row.get("is_ledger"):
+            f = parent_fill if l_row.get("depth", 0) == 0 else subgroup_fill
+            row_cells[0].font = bold_font
+            row_cells[0].fill = f
+            row_cells[1].font = bold_font
+            row_cells[1].fill = f
+        if a_row and not a_row.get("is_ledger"):
+            f = parent_fill if a_row.get("depth", 0) == 0 else subgroup_fill
+            row_cells[2].font = bold_font
+            row_cells[2].fill = f
+            row_cells[3].font = bold_font
+            row_cells[3].fill = f
 
     ws.append(["Total Liabilities", data.get("liabilities_total", 0), "Total Assets", data.get("assets_total", 0)])
     for cell in ws[ws.max_row]:
         cell.font = bold_font
+        cell.fill = header_fill
 
     for col in ws.columns:
         max_w = max((len(str(c.value or "")) for c in col), default=12)

@@ -121,6 +121,8 @@ def _flatten_ca_tree(nodes: list, expanded_set: set, expand_all: bool, from_date
             "debit": n.get("debit", 0),
             "credit": n.get("credit", 0),
             "is_sub": depth > 0,
+            "depth": depth,
+            "is_ledger": bool(n.get("is_ledger")),
         })
         children = list(n.get("children") or [])
         if expand_all or n["name"] in expanded_set:
@@ -149,6 +151,8 @@ def export_pnl_excel(
     ws.title = "Profit & Loss"
     bold_font = Font(bold=True)
     header_fill = PatternFill(start_color="F3F4F6", end_color="F3F4F6", fill_type="solid")
+    parent_fill = PatternFill(start_color="FFE8D6", end_color="FFE8D6", fill_type="solid")
+    subgroup_fill = PatternFill(start_color="FFF7ED", end_color="FFF7ED", fill_type="solid")
 
     ws.append(["Company", data.get("company") or "", "Period", f"{_dmy(data.get('from_date'))} to {_dmy(data.get('to_date'))}"])
     ws.append([])
@@ -166,13 +170,31 @@ def export_pnl_excel(
         exps = data.get("expenses") or []
         incs = data.get("incomes") or []
 
+    def _nz(val):
+        v = float(val or 0)
+        return v if abs(v) >= 0.005 else ""
+
     for i in range(max(len(exps), len(incs))):
         e = exps[i] if i < len(exps) else None
         inc = incs[i] if i < len(incs) else None
-        ws.append([e["name"] if e else "", e["amount"] if e else "", inc["name"] if inc else "", inc["amount"] if inc else ""])
+        ws.append([e["name"] if e else "", _nz(e["amount"]) if e else "", inc["name"] if inc else "", _nz(inc["amount"]) if inc else ""])
+        row_cells = ws[ws.max_row]
+        if e and not e.get("is_ledger"):
+            f = parent_fill if e.get("depth", 0) == 0 else subgroup_fill
+            row_cells[0].font = bold_font
+            row_cells[0].fill = f
+            row_cells[1].font = bold_font
+            row_cells[1].fill = f
+        if inc and not inc.get("is_ledger"):
+            f = parent_fill if inc.get("depth", 0) == 0 else subgroup_fill
+            row_cells[2].font = bold_font
+            row_cells[2].fill = f
+            row_cells[3].font = bold_font
+            row_cells[3].fill = f
     ws.append(["TOTAL", data.get("expenses_total", 0), "TOTAL", data.get("incomes_total", 0)])
     for c in ws[ws.max_row]:
         c.font = bold_font
+        c.fill = header_fill
 
     for col in ws.columns:
         mw = max((len(str(c.value or "")) for c in col), default=12)
@@ -203,6 +225,8 @@ def export_trial_balance_excel(
     ws.title = "Trial Balance"
     bold_font = Font(bold=True)
     header_fill = PatternFill(start_color="F3F4F6", end_color="F3F4F6", fill_type="solid")
+    parent_fill = PatternFill(start_color="FFE8D6", end_color="FFE8D6", fill_type="solid")
+    subgroup_fill = PatternFill(start_color="FFF7ED", end_color="FFF7ED", fill_type="solid")
 
     ws.append(["Company", data.get("company") or "", "Period", f"{_dmy(data.get('from_date'))} to {_dmy(data.get('to_date'))}"])
     ws.append([])
@@ -218,11 +242,21 @@ def export_trial_balance_excel(
     else:
         rows = data.get("rows") or []
 
+    def _nz(val):
+        v = float(val or 0)
+        return v if abs(v) >= 0.005 else ""
+
     for r in rows:
-        ws.append([r["name"], r.get("debit") or 0, r.get("credit") or 0])
+        ws.append([r["name"], _nz(r.get("debit")), _nz(r.get("credit"))])
+        if not r.get("is_ledger"):
+            f = parent_fill if r.get("depth", 0) == 0 else subgroup_fill
+            for c in ws[ws.max_row]:
+                c.font = bold_font
+                c.fill = f
     ws.append(["TOTAL", data.get("total_debit", 0), data.get("total_credit", 0)])
     for c in ws[ws.max_row]:
         c.font = bold_font
+        c.fill = header_fill
 
     for col in ws.columns:
         mw = max((len(str(c.value or "")) for c in col), default=12)
