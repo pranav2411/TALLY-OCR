@@ -2712,6 +2712,44 @@ def _fetch_tally_group_balances(from_date: str, to_date: str) -> List[dict]:
     </DESC>
   </BODY>
 </ENVELOPE>"""
+    # 1. Fetch date-filtered Trial Balance report from Tally (respects SVFROMDATE & SVTODATE)
+    tb_map = {}
+    try:
+        tb_xml = f"""<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Data</TYPE>
+    <ID>Trial Balance</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      <STATICVARIABLES>
+        <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+        <SVCURRENTCOMPANY>{xml_escape(company_name)}</SVCURRENTCOMPANY>
+        {sv_dates}
+        <EXPLODEFLAG>Yes</EXPLODEFLAG>
+      </STATICVARIABLES>
+    </DESC>
+  </BODY>
+</ENVELOPE>"""
+        tb_raw = send_tally_request(tb_xml, timeout=20)
+        for name_raw, info_body in re.findall(
+            r"<DSPACCNAME>\s*<DSPDISPNAME>(.*?)</DSPDISPNAME>\s*</DSPACCNAME>\s*<DSPACCINFO>(.*?)</DSPACCINFO>",
+            tb_raw,
+            re.DOTALL,
+        ):
+            nm = " ".join(clean_xml_text(name_raw).split()).lower()
+            if not nm:
+                continue
+            dr_m = re.search(r"<DSPCLDRAMTA?>(.*?)</DSPCLDRAMTA?>", info_body, re.DOTALL)
+            cr_m = re.search(r"<DSPCLCRAMTA?>(.*?)</DSPCLCRAMTA?>", info_body, re.DOTALL)
+            dr = _safe_float(dr_m.group(1)) if dr_m else 0.0
+            cr = _safe_float(cr_m.group(1)) if cr_m else 0.0
+            tb_map[nm] = (round(dr, 2), round(cr, 2))
+    except Exception:
+        tb_map = {}
+
     raw = send_tally_request(xml_req, timeout=20)
     REV_GROUPS = {
         "sales accounts", "purchase accounts", "direct expenses",
@@ -2731,9 +2769,16 @@ def _fetch_tally_group_balances(from_date: str, to_date: str) -> List[dict]:
         prim_grp = (clean_xml_text(pg_m.group(1)).replace("&#4;", "").strip()) if pg_m else ""
         is_rev_tag = (clean_xml_text(rev_m.group(1)).strip().lower() == "yes") if rev_m else False
         is_rev = is_rev_tag or (name.lower() in REV_GROUPS) or (parent.lower() in REV_GROUPS) or (prim_grp.lower() in REV_GROUPS)
-        raw_cb = clean_xml_text(cb_m.group(1)).replace(",", "") if cb_m else "0"
-        num_m = re.search(r"([-+]?\d*\.?\d+)", raw_cb)
-        signed = float(num_m.group(1)) if num_m else 0.0
+
+        norm_name = " ".join(name.split()).lower()
+        if tb_map:
+            dr, cr = tb_map.get(norm_name, (0.0, 0.0))
+            signed = round(cr - dr, 2)
+        else:
+            raw_cb = clean_xml_text(cb_m.group(1)).replace(",", "") if cb_m else "0"
+            num_m = re.search(r"([-+]?\d*\.?\d+)", raw_cb)
+            signed = float(num_m.group(1)) if num_m else 0.0
+
         out.append({
             "name": name,
             "parent": parent,
@@ -2752,6 +2797,44 @@ def fetch_tally_group_ledgers(group_name: str, from_date: str = "", to_date: str
     gname = (group_name or "").strip()
     if not gname:
         return []
+
+    # Fetch date-filtered balances via Tally's Group Summary report
+    gs_map = {}
+    try:
+        gs_xml = f"""<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Data</TYPE>
+    <ID>Group Summary</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      <STATICVARIABLES>
+        <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+        <SVCURRENTCOMPANY>{xml_escape(company_name)}</SVCURRENTCOMPANY>
+        <GROUPNAME>{xml_escape(gname)}</GROUPNAME>
+        {sv_dates}
+      </STATICVARIABLES>
+    </DESC>
+  </BODY>
+</ENVELOPE>"""
+        gs_raw = send_tally_request(gs_xml, timeout=15)
+        for name_raw, info_body in re.findall(
+            r"<DSPACCNAME>\s*<DSPDISPNAME>(.*?)</DSPDISPNAME>\s*</DSPACCNAME>\s*<DSPACCINFO>(.*?)</DSPACCINFO>",
+            gs_raw,
+            re.DOTALL,
+        ):
+            nm = " ".join(clean_xml_text(name_raw).split()).lower()
+            if not nm:
+                continue
+            dr_m = re.search(r"<DSPCLDRAMTA?>(.*?)</DSPCLDRAMTA?>", info_body, re.DOTALL)
+            cr_m = re.search(r"<DSPCLCRAMTA?>(.*?)</DSPCLCRAMTA?>", info_body, re.DOTALL)
+            dr = _safe_float(dr_m.group(1)) if dr_m else 0.0
+            cr = _safe_float(cr_m.group(1)) if cr_m else 0.0
+            gs_map[nm] = (round(dr, 2), round(cr, 2))
+    except Exception:
+        gs_map = {}
     xml_req = f"""<ENVELOPE>
   <HEADER>
     <VERSION>1</VERSION>
@@ -2792,9 +2875,14 @@ def fetch_tally_group_ledgers(group_name: str, from_date: str = "", to_date: str
         norm_gname = " ".join(gname.split()).lower()
         if norm_parent and norm_parent != norm_gname:
             continue
-        raw_cb = clean_xml_text(cb_m.group(1)).replace(",", "") if cb_m else "0"
-        num_m = re.search(r"([-+]?\d*\.?\d+)", raw_cb)
-        signed = float(num_m.group(1)) if num_m else 0.0
+        norm_name = " ".join(name.split()).lower()
+        if gs_map:
+            dr, cr = gs_map.get(norm_name, (0.0, 0.0))
+            signed = round(cr - dr, 2)
+        else:
+            raw_cb = clean_xml_text(cb_m.group(1)).replace(",", "") if cb_m else "0"
+            num_m = re.search(r"([-+]?\d*\.?\d+)", raw_cb)
+            signed = float(num_m.group(1)) if num_m else 0.0
         out.append({
             "name": name,
             "parent": parent,
