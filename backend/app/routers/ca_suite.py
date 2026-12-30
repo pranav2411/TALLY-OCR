@@ -928,7 +928,7 @@ def _build_gstr_report_bytes(report_key: str, fmt: str, gst: dict) -> tuple[byte
         _style_sheet(ws, bold, hdr_fill)
         for r in reg["rows"]:
             inv_k = str(r.get("invoice_number") or "").strip().lower()
-            recon_st = GSTR2B_RECON_CACHE.get(inv_k, "NOT IN 2B" if GSTR2B_RECON_HAS_RUN["done"] else "NOT CHECKED")
+            recon_st = GSTR2B_RECON_CACHE.get(inv_k, "NOT IN 2B" if GSTR2B_RECON_HAS_RUN["done"] else "Unreconciled")
             ws.append([
                 r["invoice_number"],
                 _dmy(r["date"]),
@@ -1199,7 +1199,7 @@ def export_gst_status_excel(
     _style_sheet(ws, bold, hdr_fill)
     for r in rows:
         inv_k = str(r.get("invoice_number") or "").strip().lower()
-        recon_st = "-" if r["category"] != "PURCHASE" else GSTR2B_RECON_CACHE.get(inv_k, "NOT IN 2B" if GSTR2B_RECON_HAS_RUN["done"] else "NOT CHECKED")
+        recon_st = "-" if r["category"] != "PURCHASE" else GSTR2B_RECON_CACHE.get(inv_k, "NOT IN 2B" if GSTR2B_RECON_HAS_RUN["done"] else "Unreconciled")
         ws.append([
             r["category"], r["invoice_number"], _dmy(r["date"]), r["party_name"], r["gstin"],
             r["gst_status"], recon_st, r["state"], r["reason"], r["supply_type"],

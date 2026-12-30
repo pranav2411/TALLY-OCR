@@ -1491,7 +1491,7 @@ def fetch_tally_vouchers(
           <COLLECTION NAME="DynamicVouchers" ISINITIALIZE="Yes">
             <TYPE>Voucher</TYPE>
             <FILTERS>VchFilter</FILTERS>
-            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, Reference, Narration, AllInventoryEntries.*, AllLedgerEntries.*</FETCH>
+            <FETCH>VoucherNumber, Date, VoucherTypeName, PartyLedgerName, PartyGSTIN, Reference, Narration, AllInventoryEntries.*, AllLedgerEntries.*</FETCH>
           </COLLECTION>
           <SYSTEM TYPE="Formulae" NAME="VchFilter">{filter_formula}</SYSTEM>
         </TDLMESSAGE>
@@ -1508,6 +1508,7 @@ def fetch_tally_vouchers(
         date_m = re.search(r"<DATE[^>]*>([^<]+)</DATE>", v)
         vtype_m = re.search(r"<VOUCHERTYPENAME[^>]*>([^<]+)</VOUCHERTYPENAME>", v)
         party_m = re.search(r"<PARTYLEDGERNAME[^>]*>([^<]+)</PARTYLEDGERNAME>", v)
+        gstin_m = re.search(r"<PARTYGSTIN[^>]*>([^<]+)</PARTYGSTIN>", v)
         ref_m = re.search(r"<REFERENCE[^>]*>([^<]+)</REFERENCE>", v)
         narr_m = re.search(r"<NARRATION[^>]*>([^<]+)</NARRATION>", v)
 
@@ -1608,6 +1609,7 @@ def fetch_tally_vouchers(
                 "date": v_date_iso,
                 "voucher_type": clean_xml_text(vtype_m.group(1)) if vtype_m else voucher_type_contains,
                 "party_name": party_name,
+                "party_gstin": clean_xml_text(gstin_m.group(1)).strip() if gstin_m else "",
                 "reference": clean_xml_text(ref_m.group(1)) if ref_m else "",
                 "narration": clean_xml_text(narr_m.group(1)) if narr_m else "",
                 "subtotal": subtotal,

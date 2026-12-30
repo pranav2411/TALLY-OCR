@@ -164,7 +164,7 @@ export default function GstrReportsTab() {
   function renderReconBadge(invNo, isPurchase = true) {
     if (!isPurchase) return <span className="text-gray-400">-</span>;
     if (!reconData) {
-      return <span className="px-1.5 py-0.5 text-[10px] font-mono border border-gray-200 bg-gray-50 text-gray-500">NOT CHECKED</span>;
+      return <span className="px-1.5 py-0.5 text-[10px] font-mono border border-gray-200 bg-gray-50 text-gray-500">Unreconciled</span>;
     }
     const st = reconStatusByInv[String(invNo || "").trim().toLowerCase()] || "NOT IN 2B";
     const cls =
