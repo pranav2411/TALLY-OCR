@@ -109,42 +109,57 @@ function stopBundledBackend() {
 
 function fetchJson(url) {
   return new Promise((resolve, reject) => {
-    https
-      .get(url, { headers: { "User-Agent": "Tally-Live-ERP-Updater" }, timeout: 8000 }, (res) => {
-        let data = "";
-        res.on("data", (c) => (data += c));
-        res.on("end", () => {
-          try {
-            resolve(JSON.parse(data));
-          } catch (e) {
-            reject(e);
+    const req = https.get(url, { headers: { "User-Agent": "Tally-Live-ERP-Updater" }, timeout: 12000 }, (res) => {
+      let data = "";
+      res.on("data", (c) => (data += c));
+      res.on("end", () => {
+        try {
+          const parsed = JSON.parse(data);
+          if (res.statusCode && res.statusCode >= 400) {
+            return reject(new Error(parsed?.message || `GitHub API error (${res.statusCode})`));
           }
-        });
-      })
-      .on("error", reject);
+          resolve(parsed);
+        } catch (e) {
+          reject(e);
+        }
+      });
+    });
+    req.on("timeout", () => req.destroy(new Error("Update check timed out (12s)")));
+    req.on("error", reject);
   });
 }
 
-function downloadFile(url, dest) {
+function downloadFile(url, dest, onProgress) {
   return new Promise((resolve, reject) => {
     const go = (targetUrl, redirects = 0) => {
       if (redirects > 5) return reject(new Error("Too many redirects"));
-      https
-        .get(targetUrl, { headers: { "User-Agent": "Tally-Live-ERP-Updater" } }, (res) => {
-          if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-            res.resume();
-            return go(res.headers.location, redirects + 1);
+      const req = https.get(targetUrl, { headers: { "User-Agent": "Tally-Live-ERP-Updater" }, timeout: 30000 }, (res) => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+          res.resume();
+          return go(res.headers.location, redirects + 1);
+        }
+        if (res.statusCode !== 200) {
+          res.resume();
+          return reject(new Error(`Download failed (${res.statusCode})`));
+        }
+        const total = parseInt(res.headers["content-length"] || "0", 10) || 0;
+        let received = 0;
+        const file = fs.createWriteStream(dest);
+        res.on("data", (chunk) => {
+          received += chunk.length;
+          if (total > 0 && onProgress) {
+            onProgress(Math.min(1, received / total), received, total);
           }
-          if (res.statusCode !== 200) {
-            res.resume();
-            return reject(new Error(`Download failed (${res.statusCode})`));
-          }
-          const file = fs.createWriteStream(dest);
-          res.pipe(file);
-          file.on("finish", () => file.close(resolve));
-          file.on("error", reject);
-        })
-        .on("error", reject);
+        });
+        res.pipe(file);
+        file.on("finish", () => file.close(resolve));
+        file.on("error", (err) => {
+          try { fs.unlinkSync(dest); } catch {}
+          reject(err);
+        });
+      });
+      req.on("timeout", () => req.destroy(new Error("Update download timed out (30s no data)")));
+      req.on("error", reject);
     };
     go(url);
   });
@@ -194,7 +209,22 @@ async function checkForAutoUpdate(manual = false) {
     if (choice.response !== 0) return;
 
     const tempExe = path.join(os.tmpdir(), "Tally-Live-ERP-update.exe");
-    await downloadFile(asset.browser_download_url, tempExe);
+    const origTitle = mainWindow ? mainWindow.getTitle() : "Tally Live ERP";
+    try {
+      await downloadFile(asset.browser_download_url, tempExe, (pct, rec, tot) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.setProgressBar(pct);
+          const mb = (rec / (1024 * 1024)).toFixed(1);
+          const totMb = (tot / (1024 * 1024)).toFixed(1);
+          mainWindow.setTitle(`${origTitle} — Downloading Update ${Math.round(pct * 100)}% (${mb}/${totMb} MB)`);
+        }
+      });
+    } finally {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.setProgressBar(-1);
+        mainWindow.setTitle(origTitle);
+      }
+    }
 
     const targetExe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
     const batPath = path.join(os.tmpdir(), "tally-live-erp-update.bat");
