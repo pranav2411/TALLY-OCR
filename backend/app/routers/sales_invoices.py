@@ -431,6 +431,17 @@ def sync_sis_from_tally(db: Session = Depends(get_db)):
                 existing.igst_amount = float(r.get("igst_amount") or 0.0)
                 existing.gst_amount = float(r.get("gst_amount") or 0.0)
                 existing.grand_total = float(r.get("grand_total") or existing.grand_total or 0.0)
+            if (
+                float(existing.packing_charges or 0) == 0 and float(r.get("packing_charges") or 0) != 0
+                or float(existing.freight_charges or 0) == 0 and float(r.get("freight_charges") or 0) != 0
+                or float(existing.installation_charges or 0) == 0 and float(r.get("installation_charges") or 0) != 0
+                or float(existing.other_charges or 0) == 0 and float(r.get("other_charges") or 0) != 0
+            ):
+                existing.packing_charges = float(r.get("packing_charges") or existing.packing_charges or 0.0)
+                existing.freight_charges = float(r.get("freight_charges") or existing.freight_charges or 0.0)
+                existing.installation_charges = float(r.get("installation_charges") or existing.installation_charges or 0.0)
+                existing.other_charges = float(r.get("other_charges") or existing.other_charges or 0.0)
+                existing.other_charges_label = r.get("other_charges_label") or existing.other_charges_label or ""
             updated += 1
             continue
 
@@ -453,6 +464,12 @@ def sync_sis_from_tally(db: Session = Depends(get_db)):
             voucher_type=r.get("voucher_type") or "Sales",
             remarks=r.get("narration") or "",
             subtotal=float(r.get("subtotal") or 0.0),
+            packing_charges=float(r.get("packing_charges") or 0.0),
+            freight_charges=float(r.get("freight_charges") or 0.0),
+            installation_charges=float(r.get("installation_charges") or 0.0),
+            other_charges=float(r.get("other_charges") or 0.0),
+            other_charges_label=r.get("other_charges_label") or "",
+            round_off=float(r.get("round_off") or 0.0),
             cgst_amount=float(r.get("cgst_amount") or 0.0),
             sgst_amount=float(r.get("sgst_amount") or 0.0),
             igst_amount=float(r.get("igst_amount") or 0.0),

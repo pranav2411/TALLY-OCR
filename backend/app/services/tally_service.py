@@ -1591,13 +1591,33 @@ def fetch_tally_vouchers(
         igst = abs(igst_signed)
         round_off = round_off_signed if party_total == 0 else 0.0
 
+        packing_charges = freight_charges = installation_charges = other_charges = 0.0
+        other_labels = []
         if not items and service_items:
             items = service_items
             inv_subtotal = sum(si["amount"] for si in service_items)
+        elif items and service_items:
+            for si in service_items:
+                sname = (si["item_name"] or "").strip()
+                slow = sname.lower()
+                amt = float(si["amount"] or 0)
+                if abs(amt - inv_subtotal) < 0.01 and ("sales" in slow or "purchase" in slow):
+                    continue
+                if "pack" in slow and "service" not in slow:
+                    packing_charges = round(packing_charges + amt, 2)
+                elif ("freight" in slow or "fright" in slow or "cartage" in slow or "transport" in slow) and "service" not in slow and "repair" not in slow:
+                    freight_charges = round(freight_charges + amt, 2)
+                elif "install" in slow:
+                    installation_charges = round(installation_charges + amt, 2)
+                else:
+                    other_charges = round(other_charges + amt, 2)
+                    if sname and sname not in other_labels:
+                        other_labels.append(sname)
 
+        extra_total = round(packing_charges + freight_charges + installation_charges + other_charges, 2)
         gst_total = round(cgst + sgst + igst, 2)
-        grand_total = round(party_total if party_total > 0 else (inv_subtotal + gst_total + round_off), 2)
-        subtotal = round(inv_subtotal if inv_subtotal > 0 else max(0.0, grand_total - gst_total - round_off), 2)
+        grand_total = round(party_total if party_total > 0 else (inv_subtotal + extra_total + gst_total + round_off), 2)
+        subtotal = round(inv_subtotal if inv_subtotal > 0 else max(0.0, grand_total - extra_total - gst_total - round_off), 2)
 
         v_num_str = clean_xml_text(v_num_m.group(1)) if v_num_m else ""
         if not v_num_str and grand_total == 0:
@@ -1613,6 +1633,12 @@ def fetch_tally_vouchers(
                 "reference": clean_xml_text(ref_m.group(1)) if ref_m else "",
                 "narration": clean_xml_text(narr_m.group(1)) if narr_m else "",
                 "subtotal": subtotal,
+                "packing_charges": packing_charges,
+                "freight_charges": freight_charges,
+                "installation_charges": installation_charges,
+                "other_charges": other_charges,
+                "other_charges_label": ", ".join(other_labels),
+                "round_off": round(round_off, 2),
                 "cgst_amount": round(cgst, 2),
                 "sgst_amount": round(sgst, 2),
                 "igst_amount": round(igst, 2),
